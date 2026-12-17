@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки мотивации</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="nova.css">
+<link rel="stylesheet" href="mk.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<main id="root" style="max-width:1100px"></main>
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script>
+{
+const A = APP, D = A.D, u = A.user();
+A.renderTopbar('settings');
+const root = document.getElementById('root');
+if (!A.canEditMotivation(u)) {
+  root.innerHTML = `<div class="card denied" id="denied"><h2>Нет доступа</h2><p class="muted">Мотивацию меняет директор по продажам.</p></div>`;
+} else {
+  const st = A.load();
+  const MONTHS = [['2026-12', 'Декабрь 2026'], ['2027-01', 'Январь 2027']];
+  let month = new URLSearchParams(location.search).get('month') || '2027-01';
+  const base = () => st.motivation[month] || JSON.parse(JSON.stringify({ ...st.motivation['2026-12'], status: 'draft', by: '', at: '' }));
+  let M = base();
+  const F = [['salary', 'Оклад за полный месяц, ₽', 1, 100], ['cap', 'Максимум ЗП до снижений, ₽', 1, 10000], ['ndfl', 'НДФЛ для «на руки», %', 100, 1],
+    ['sla.threshold', 'SLA: порог, %', 100, 1], ['sla.cutPct', 'SLA: снижение за пункт, % премии', 100, 0.1], ['sla.cutMin', 'SLA: но не меньше, ₽ за пункт', 1, 50], ['sla.minMail', 'SLA: минимум писем', 1, 1],
+    ['focus.threshold', 'Фокус: порог, %', 100, 1], ['focus.cutPct', 'Фокус: снижение за пункт, % премии', 100, 0.1], ['focus.cutMin', 'Фокус: но не меньше, ₽ за пункт', 1, 50],
+    ['single.share', 'Одна сделка: крупная от, % прибыли', 100, 5], ['single.maxDrop', 'Одна сделка: понижать не больше чем на N ступеней (0 — без ограничения)', 1, 1]];
+  const get = (o, p) => p.split('.').reduce((x, k) => x[k], o);
+  const set = (o, p, v) => { const ks = p.split('.'); ks.slice(0, -1).reduce((x, k) => x[k], o)[ks.at(-1)] = v; };
+  const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : 0; };
+
+  function preview() {
+    const cur = st.motivation['2026-12'];
+    const rows = A.mks().map((m) => ({ m, a: A.calc(m, 'forecast', cur), b: A.calc(m, 'forecast', M) }));
+    const ta = A.sum(rows, (r) => r.a.total), tb = A.sum(rows, (r) => r.b.total), pr = A.sum(rows, (r) => r.a.profit);
+    document.getElementById('pv').innerHTML = `
+      <p>ФОТ отдела по прогнозу декабря: сейчас <b>${A.rub(ta)}</b> (${A.pc(ta / pr, 2)} прибыли) → с этими настройками <b>${A.rub(tb)}</b> (${A.pc(tb / pr, 2)}), <b class="${tb >= ta ? 'diff-up' : 'diff-down'}">${tb >= ta ? '+' : '−'} ${A.rub(Math.abs(tb - ta))}</b>.</p>
+      <div class="table-wrap"><table><thead><tr><th>Коммуникатор</th><th class="num">Прибыль</th><th class="num">Сейчас</th><th class="num">С этими настройками</th><th class="num">Разница</th></tr></thead><tbody>
+      ${rows.sort((x, y) => Math.abs(y.b.total - y.a.total) - Math.abs(x.b.total - x.a.total)).map((r) => { const d = r.b.total - r.a.total; return `<tr><td>${A.esc(r.m.name)}</td><td class="num">${A.nf(r.a.profit)}</td><td class="num">${A.nf(r.a.total)}</td><td class="num">${A.nf(r.b.total)}</td><td class="num ${d > 0 ? 'diff-up' : d < 0 ? 'diff-down' : ''}">${Math.round(d) ? (d > 0 ? '+' : '−') + ' ' + A.nf(Math.abs(d)) : '0'}</td></tr>`; }).join('')}
+      </tbody></table></div>`;
+  }
+  function draw() {
+    const isCur = month === '2026-12';
+    root.innerHTML = `
+    <div class="page-header"><div><h1>Настройки мотивации <span class="pin" title="Закрепить в шапке">📌</span></h1><p>Версия мотивации действует с 1-го числа месяца. Прошлые месяцы не меняются.</p></div>
+      <div class="seg" id="months">${MONTHS.map(([k, t]) => `<button data-k="${k}" class="${k === month ? 'on' : ''}">${t}${st.motivation[k] ? (st.motivation[k].status === 'active' ? ' · действует' : ' · запланировано') : ' · новая'}</button>`).join('')}</div></div>
+    ${isCur ? `<div class="note amber" style="margin-bottom:12px">Это текущий месяц: МК уже видят расчёт по этим правилам. Правка пересчитает ЗП за весь декабрь, причина попадёт в журнал и в уведомление МК. Обычно меняют следующий месяц.</div>` : ''}
+    <div class="grid2">
+      <div class="card card-pad"><h3 style="margin-top:0">Параметры</h3>
+        <div style="display:grid;gap:10px">${F.map(([k, t, mul, s]) => `<label style="display:grid;gap:4px"><span class="small">${t}</span><input class="input" id="f_${k.replace('.', '_')}" data-k="${k}" data-mul="${mul}" type="number" step="${s}" value="${+(get(M, k) * mul).toFixed(4)}"></label>`).join('')}
+        <label class="check"><input type="checkbox" id="f_single_on" ${M.single.on ? 'checked' : ''}> Защита от одной сделки включена</label></div>
+      </div>
+      <div class="card card-pad"><h3 style="margin-top:0">Диапазоны прибыли</h3>
+        <table class="mxed"><thead><tr><th>От, ₽</th><th>До, ₽</th><th>%</th><th></th></tr></thead><tbody>
+        <tr><td class="muted">0</td><td class="num">${A.nf((M.matrix[0]?.[0] || 1) - 1)}</td><td>0 — бонуса нет</td><td></td></tr>
+        ${M.matrix.map(([t, r], i) => `<tr><td><input class="input" data-mx="${i}" data-c="0" type="number" step="100000" value="${t}"></td><td class="num">${M.matrix[i + 1] ? A.nf(M.matrix[i + 1][0] - 1) : 'и выше'}</td><td><input class="input pct" data-mx="${i}" data-c="1" type="number" step="0.1" value="${+(r * 100).toFixed(3)}"></td><td><button class="btn sm ghost" data-del="${i}" title="Удалить диапазон">✕</button></td></tr>`).join('')}
+        </tbody></table>
+        <button class="btn sm" id="addRow" style="margin-top:8px">+ Диапазон</button>
+        <p class="small muted">Нижняя граница входит в диапазон. Процент берётся от всей прибыли.</p>
+      </div>
+    </div>
+    <div class="card card-pad" style="margin-bottom:12px"><h3 style="margin-top:0">Что изменится</h3><div id="pv"></div></div>
+    <div class="card card-pad">
+      <label style="display:grid;gap:4px;max-width:640px"><span class="small">${isCur ? 'Причина правки (обязательно)' : 'Комментарий'}</span><textarea class="input" id="reason" rows="2"></textarea></label>
+      <div class="actions" style="margin-top:10px"><button class="btn primary" id="saveBtn">${isCur ? 'Исправить декабрь' : 'Утвердить с 1 января 2027'}</button><span class="small muted" id="msg"></span></div>
+      ${st.log.length ? `<h3>Журнал</h3><ul class="small" id="log">${st.log.map((l) => `<li>${l.at} · ${A.esc(l.by)} · ${A.esc(l.month)} — ${A.esc(l.text || 'без комментария')}</li>`).join('')}</ul>` : ''}
+    </div>`;
+    preview();
+    root.querySelectorAll('#months button').forEach((b) => (b.onclick = () => { month = b.dataset.k; M = base(); history.replaceState(null, '', '?month=' + month); draw(); }));
+    root.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { M.matrix.splice(+b.dataset.del, 1); draw(); }));
+    root.querySelector('#addRow').onclick = () => { const l = M.matrix.at(-1) || [1000000, 0.02]; M.matrix.push([l[0] + 5000000, +(l[1] + 0.002).toFixed(4)]); draw(); };
+    root.querySelector('#saveBtn').onclick = () => {
+      const reason = root.querySelector('#reason').value.trim();
+      if (isCur && !reason) { root.querySelector('#msg').textContent = 'Укажите причину правки текущего месяца.'; return; }
+      st.motivation[month] = { ...M, status: isCur ? 'active' : 'planned', by: u.name, at: '17.12.2026' };
+      st.log.unshift({ at: '17.12.2026 10:45', by: u.name, month: MONTHS.find((x) => x[0] === month)[1], text: reason });
+      A.save(); draw(); root.querySelector('#msg').textContent = isCur ? 'Декабрь пересчитан, МК получат уведомление.' : 'Утверждено: действует с 1 января 2027.';
+    };
+  }
+  draw();
+  root.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.k) set(M, t.dataset.k, num(t.value) / +t.dataset.mul);
+    else if (t.dataset.mx) { M.matrix[+t.dataset.mx][+t.dataset.c] = +t.dataset.c ? num(t.value) / 100 : num(t.value); }
+    else if (t.id === 'f_single_on') M.single.on = t.checked;
+    else return;
+    preview();
+  });
+  root.addEventListener('change', (e) => {
+    if (!e.target.dataset.mx) return;
+    const was = M.matrix.map((r) => r[0]).join();
+    M.matrix.sort((a, b) => a[0] - b[0]);
+    if (M.matrix.map((r) => r[0]).join() !== was) { draw(); return; }
+    // порядок тот же: обновить только колонку «до», не трогая форму
+    const rows = root.querySelectorAll('.mxed tbody tr');
+    rows[0].children[1].textContent = APP.nf(M.matrix[0][0] - 1);
+    M.matrix.forEach((r, i) => { rows[i + 1].children[1].textContent = M.matrix[i + 1] ? APP.nf(M.matrix[i + 1][0] - 1) : '\u0438 \u0432\u044b\u0448\u0435'; });
+  });
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мотивация отдела</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="nova.css">
+<link rel="stylesheet" href="mk.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<main id="root"></main>
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script>
+{
+const A = APP, D = A.D, u = A.user(), M = A.mot();
+A.renderTopbar('team');
+const root = document.getElementById('root');
+if (u.role === 'communicator') {
+  root.innerHTML = `<div class="card denied" id="denied"><h2>Нет доступа</h2><p class="muted">Коммуникатор видит только свою мотивацию.</p><a class="btn primary" href="me.html">Моя мотивация</a></div>`;
+} else {
+  const p = new URLSearchParams(location.search);
+  let dept = u.role === 'sales_head' ? u.dept : (p.get('dept') || '');
+  let mode = p.get('mode') || 'now', sortKey = p.get('sort') || 'total', dir = -1;
+  const setUrl = () => { const q = new URLSearchParams(); if (dept && u.role === 'director') q.set('dept', dept); if (mode !== 'now') q.set('mode', mode); if (sortKey !== 'total') q.set('sort', sortKey); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); };
+  const COLS = [['name', 'Коммуникатор'], ['profit', 'Прибыль'], ['bigShare', 'Крупнейшая сделка'], ['rate', '% диапазона'], ['sla', 'SLA'], ['focus', 'Фокус'], ['cut', 'Снижения'], ['total', 'Начислено'], ['hand', 'На руки']];
+  function draw() {
+    const list = A.mks().filter((m) => A.canSee(u, m) && (!dept || m.dept === dept)).map((m) => ({ m, c: A.calc(m, mode) }));
+    const val = (x, k) => (k === 'name' ? x.m.name : x.c[k] ?? 0);
+    list.sort((a, b) => (sortKey === 'name' ? a.m.name.localeCompare(b.m.name) * -dir : (val(a, sortKey) - val(b, sortKey)) * dir));
+    const T = { profit: A.sum(list, (x) => x.c.profit), total: A.sum(list, (x) => x.c.total), cut: A.sum(list, (x) => x.c.cut), lost: A.sum(list, (x) => x.c.lost) };
+    const low = list.filter((x) => x.c.slaPts || x.c.focPts).length, lowered = list.filter((x) => x.c.lowered).length;
+    root.innerHTML = `
+    <div class="page-header">
+      <div><h1>Мотивация отдела <span class="pin" title="Закрепить в шапке">📌</span></h1><p>${D.MONTH.title} · <span class="fresh">обновлено в 10:42, данные НОВЫ</span></p></div>
+      <div class="filters">
+        ${u.role === 'director' ? `<select class="select" id="dept"><option value="">Все отделы</option>${Object.entries(D.DEPTS).map(([k, v]) => `<option value="${k}" ${k === dept ? 'selected' : ''}>${v}</option>`).join('')}</select>` : `<span class="badge b-gray">${D.DEPTS[dept]}</span>`}
+        <div class="seg" id="mode"><button data-m="now" class="${mode === 'now' ? 'on' : ''}">На сегодня</button><button data-m="forecast" class="${mode === 'forecast' ? 'on' : ''}">Прогноз на конец месяца</button></div>
+      </div>
+    </div>
+    <div class="kpis" id="kpis">
+      <div class="kpi card card-pad"><div class="v">${A.rub(T.profit)}</div><div class="l">прибыль ${list.length} МК</div></div>
+      <div class="kpi card card-pad"><div class="v">${A.rub(T.total)}</div><div class="l">ФОТ начислено · ${T.profit ? A.pc(T.total / T.profit, 2) : '—'} от прибыли</div></div>
+      <div class="kpi card card-pad"><div class="v">${A.rub(T.cut)}</div><div class="l">снижения за SLA и фокус · ${low} МК</div></div>
+      <div class="kpi card card-pad"><div class="v">${A.rub(T.lost)}</div><div class="l">понижено защитой от одной сделки · ${lowered} МК</div></div>
+    </div>
+    <div class="table-wrap card"><table id="tab"><thead><tr>${COLS.map(([k, t]) => `<th class="sort ${['name'].includes(k) ? '' : 'num'}" data-k="${k}">${t}${k === sortKey ? (dir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead><tbody>
+    ${list.map(({ m, c }) => `<tr data-mk="${m.id}">
+      <td><a href="me.html?mk=${m.id}">${A.esc(m.name)}</a>${m.absentPassed || m.absentPlanned ? ` <span class="badge b-gray" title="Отсутствие в этом месяце">отсутствие</span>` : ''}</td>
+      <td class="num">${A.nf(c.profit)}</td>
+      <td class="num">${A.nf(c.big)} <span class="small muted">${A.pc(c.bigShare, 0)}</span></td>
+      <td class="num">${c.lowered ? `<span class="badge b-amber" title="Диапазон сделала одна сделка">${A.pc(c.rate)} ← ${A.pc(c.rateFull)}</span>` : A.pc(c.rate)}</td>
+      <td class="num ${c.slaPts ? 'minus' : ''}">${c.sla == null ? '—' : A.pc(c.sla, 0)}</td>
+      <td class="num ${c.focPts ? 'minus' : ''}">${A.pc(c.focus, 0)}</td>
+      <td class="num">${c.cut ? '<span class="minus">− ' + A.nf(c.cut) + '</span>' : '0'}</td>
+      <td class="num"><b>${A.nf(c.total)}</b></td>
+      <td class="num">${A.nf(c.hand)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="small muted">РОП видит МК своего отдела, директор по продажам — всех. Коммуникатор этой страницы не видит. Строка открывает мотивацию МК так, как её видит он сам.</p>`;
+    root.querySelector('#dept')?.addEventListener('change', (e) => { dept = e.target.value; setUrl(); draw(); });
+    root.querySelectorAll('#mode button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; setUrl(); draw(); }));
+    root.querySelectorAll('th.sort').forEach((th) => (th.onclick = () => { const k = th.dataset.k; dir = k === sortKey ? -dir : -1; sortKey = k; setUrl(); draw(); }));
+  }
+  draw();
+}
+}
+</script>
+</body>
+</html>
