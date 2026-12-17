@@ -2,15 +2,16 @@
  * Расчёт один на все экраны — calc(). Видимость — canSee(). На них же работает автотест. */
 (function () {
   const D = window.DEMO;
-  const KEY = 'mkmotiv.v4';
+  const KEY = 'mkmotiv.v5';
 
   // ── Хранилище: роль и правки мотивации (версии по месяцам) ──
   let mem = null;
-  const fresh = () => ({ userId: 'mk4', motivation: JSON.parse(JSON.stringify(D.MOTIVATION)), log: [] });
+  const fresh = () => ({ userId: 'mk4', motivation: JSON.parse(JSON.stringify(D.MOTIVATION)), log: [], splits: {} });
   function load() {
     if (mem) return mem;
     try { mem = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { mem = null; }
     if (!mem || !mem.motivation) mem = fresh();
+    if (!mem.splits) mem.splits = {};
     return mem;
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* без хранилища */ } }
@@ -28,7 +29,7 @@
     if (!mk || mk.role !== 'communicator') return false;
     if (viewer.role === 'communicator') return viewer.id === mk.id;
     if (viewer.role === 'sales_head') return viewer.dept === mk.dept;
-    return viewer.role === 'director';
+    return false;
   }
   const canEditMotivation = (u) => u.role === 'sales_head'; // решение 17.12.2026: настройки — у РОП
 
@@ -49,18 +50,32 @@
   function cutPoints(share, thr, n, minN) { return share == null || (minN && n < minN) ? 0 : Math.max(0, Math.round((thr - share) * 100)); }
 
   // Счета в мотивации МК с учётом замещений. part — прибыль, которая идёт этому МК.
-  // Счёт делится, если полная оплата или УПД пришлись на отсутствие основного МК с заместителем.
-  const inAbs = (i, a) => (i.paid >= a.from && i.paid <= a.to) || (i.shipped >= a.from && i.shipped <= a.to);
+  // Сделка делится сама, если свершилась (стала и оплачена, и отгружена) во время отсутствия основного МК с заместителем.
+  // РОП может вручную добавить сделку к делению или поставить по ней свою долю (load().splits).
+  const doneAt = (i) => (i.paid > i.shipped ? i.paid : i.shipped);
+  const inAbs = (i, a) => doneAt(i) >= a.from && doneAt(i) <= a.to;
+  function splitOf(owner, i, M = mot()) {
+    if (i.isReturn) return null;
+    const a = (owner.absences || []).find((x) => x.sub && inAbs(i, x));
+    const ov = load().splits[i.no];
+    if (ov) return { sub: ov.sub, main: ov.main, auto: !!a, manual: true, by: ov.by, at: ov.at, reason: ov.reason };
+    return a ? { sub: a.sub, main: M.subst.mainShare, auto: true } : null;
+  }
   function creditedOf(mk, M = mot()) {
-    const main = M.subst ? M.subst.mainShare : 1;
     const full = (i) => i.profit + (i.noCost ? i.noCost.est : 0);
     const own = mk.credited.map((i) => {
-      const a = !i.isReturn && (mk.absences || []).find((x) => x.sub && inAbs(i, x));
-      return a ? { ...i, full: full(i), share: main, part: full(i) * main, subBy: a.sub } : { ...i, full: full(i), share: 1, part: full(i) };
+      const s = splitOf(mk, i, M);
+      return s ? { ...i, full: full(i), share: s.main, part: full(i) * s.main, subBy: s.sub, split: s } : { ...i, full: full(i), share: 1, part: full(i) };
     });
-    const asSub = D.USERS.filter((u) => u.role === 'communicator' && u.id !== mk.id).flatMap((o) => (o.absences || []).filter((a) => a.sub === mk.id)
-      .flatMap((a) => o.credited.filter((i) => !i.isReturn && inAbs(i, a)).map((i) => ({ ...i, full: full(i), share: 1 - main, part: full(i) * (1 - main), subFor: o.id }))));
+    const asSub = D.USERS.filter((o) => o.role === 'communicator' && o.id !== mk.id).flatMap((o) => o.credited.map((i) => [i, splitOf(o, i, M)])
+      .filter(([, s]) => s && s.sub === mk.id).map(([i, s]) => ({ ...i, full: full(i), share: 1 - s.main, part: full(i) * (1 - s.main), subFor: o.id, split: s })));
     return own.concat(asSub);
+  }
+  // Замещения МК за месяц: получено за замещение коллег и отдано заместителям
+  function substOf(mk, M = mot()) {
+    const cr = creditedOf(mk, M);
+    const got = cr.filter((i) => i.subFor), gave = cr.filter((i) => i.subBy);
+    return { got: sum(got, (i) => i.part), gotN: got.length, gave: sum(gave, (i) => i.full - i.part), gaveN: gave.length };
   }
 
   // mode: 'now' — если месяц закончится сегодня; 'forecast' — к концу месяца при текущем темпе
@@ -120,7 +135,7 @@
 
   function renderTopbar(active) {
     const u = user();
-    const groups = [['communicator', D.USERS.filter((x) => x.role === 'communicator')], ['sales_head', D.USERS.filter((x) => x.role === 'sales_head')], ['director', D.USERS.filter((x) => x.role === 'director')]];
+    const groups = [['communicator', D.USERS.filter((x) => x.role === 'communicator')], ['sales_head', D.USERS.filter((x) => x.role === 'sales_head')]];
     const opts = groups.map(([r, list]) => `<optgroup label="${esc(D.ROLES[r])}">${list.map((x) => `<option value="${x.id}" ${x.id === u.id ? 'selected' : ''}>${esc(x.name)}${x.dept ? ' · ' + esc(D.DEPTS[x.dept]) : ''}</option>`).join('')}</optgroup>`).join('');
     const nav = [['index', 'index.html', 'Сценарий'], ['me', 'me.html', 'Моя мотивация']];
     if (u.role !== 'communicator') nav.push(['team', 'team.html', 'Мотивация отдела']);
@@ -143,5 +158,5 @@
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить роль и настройки мотивации к началу демо?')) reset(); };
   }
 
-  window.APP = { D, load, save, user, byId, mks, mot, canSee, canEditMotivation, calc, stepOf, prob, creditedOf, toThreshold, esc, nf, rub, pc, mln, shortName, rangeText, scaleHtml, renderTopbar, sum };
+  window.APP = { D, load, save, user, byId, mks, mot, canSee, canEditMotivation, calc, stepOf, prob, creditedOf, substOf, toThreshold, esc, nf, rub, pc, mln, shortName, rangeText, scaleHtml, renderTopbar, sum };
 })();

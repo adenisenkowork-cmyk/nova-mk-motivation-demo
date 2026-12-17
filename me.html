@@ -35,7 +35,9 @@ if (!mk) {
   const need = A.toThreshold(mk.ok, mk.mail, M.sla.threshold);
   const credAll = A.creditedOf(mk);
   const cred = credAll.slice().sort((a, b) => b.part - a.part);
-  const subs = credAll.filter((i) => i.subBy || i.subFor);
+  const S = A.substOf(mk);
+  const canSplit = u.role === 'sales_head' && A.canSee(u, mk);
+  const others = A.mks().filter((m) => m.id !== mk.id);
   const dateOf = (i) => (i.paid > i.shipped ? i.paid : i.shipped); // засчитывается в день позднего из двух
   const byDay = D.MONTH.days.map((d) => A.sum(credAll.filter((i) => dateOf(i) === d), (i) => i.part));
   const maxDay = Math.max(...byDay.map(Math.abs), 1);
@@ -81,7 +83,7 @@ if (!mk) {
   <div class="hero">
     <div class="card main" id="hNow"><div class="l">Начислено на сегодня</div><div class="v">${A.rub(c.total)}</div><div class="s">если бы месяц закончился сегодня · на руки ${A.rub(c.hand)}</div></div>
     ${showFc ? '' : '<!--'}<div class="card" id="hFc"><div class="l">Прогноз на конец месяца</div><div class="v">${A.rub(f.total)}</div><div class="s">при текущем темпе · на руки ${A.rub(f.hand)}</div></div>${showFc ? '' : '-->'}
-    <div class="card" id="hProfit"><div class="l">Прибыль в мотивации</div><div class="v">${A.rub(c.profit)}</div><div class="s">${credAll.length} счетов отгружены и оплачены</div></div>
+    <div class="card" id="hProfit"><div class="l">Прибыль в мотивации</div><div class="v">${A.rub(c.profit)}</div><div class="s">${credAll.length} счетов отгружены и оплачены${S.gotN ? `<br><span class="subst-tag">за замещения ${A.rub(S.got)} · ${A.pc(c.profit ? S.got / c.profit : 0, 0)} прибыли</span>` : ''}${S.gaveN ? `<br><span class="subst-tag">заместителю ушло ${A.rub(S.gave)}</span>` : ''}</div></div>
     <div class="card" id="hOpp"><div class="l">Возможности</div><div class="v" style="color:hsl(var(--blue))">+${A.rub(expAll.total - c.total)}</div><div class="s">к ЗП, если оплатят и отгрузят вероятные счета</div></div>
   </div>
 
@@ -143,12 +145,15 @@ if (!mk) {
 
   <div class="card card-pad" id="paid" style="margin-bottom:12px">
     <h3 style="margin-top:0">Счета в мотивации — ${credAll.length}</h3>
-    ${subs.length ? `<div class="note small" id="subst" style="margin-bottom:8px">Замещение: ${subs.length} ${subs.length === 1 ? 'счёт закрыт' : 'счетов закрыто'} во время отсутствия — прибыль делится ${A.pc(M.subst.mainShare, 0)} основному МК и ${A.pc(1 - M.subst.mainShare, 0)} замещающему.</div>` : ''}
+    ${S.gotN || S.gaveN ? `<div class="note subst small" id="subst" style="margin-bottom:8px"><b>Замещения в этом месяце.</b>
+      ${S.gotN ? ` Вы замещали коллег: <b>+${A.rub(S.got)}</b> по ${S.gotN} ${S.gotN === 1 ? 'сделке' : 'сделкам'} — это <b>${A.pc(c.profit ? S.got / c.profit : 0, 1)}</b> вашей прибыли.` : ''}
+      ${S.gaveN ? ` Пока вас замещали, свершилось ${S.gaveN} ${S.gaveN % 10 === 1 && S.gaveN % 100 !== 11 ? 'сделка' : [2, 3, 4].includes(S.gaveN % 10) && ![12, 13, 14].includes(S.gaveN % 100) ? 'сделки' : 'сделок'}: заместителю ушло <b>${A.rub(S.gave)}</b>.` : ''}
+      Доля по умолчанию — ${A.pc(M.subst.mainShare, 0)} / ${A.pc(1 - M.subst.mainShare, 0)}; по отдельной сделке РОП может поставить свою.</div>` : ''}
     ${noCost.length ? `<div class="note amber small" id="noCost" style="margin-bottom:8px">В ${noCost.length} счетах ${A.sum(noCost, (i) => i.noCost.lines)} строк УПД без себестоимости на ${A.rub(A.sum(noCost, (i) => i.noCost.revenue))} выручки — себестоимости в SUN пока нет, прибыль по ним взята по оценке НОВЫ: <b>${A.rub(c.est)}</b>. Когда себестоимость появится, оценку заменит факт. Что останется без себестоимости к закрытию месяца (до 10-го числа следующего), войдёт по оценке.</div>` : ''}
-    <div class="table-wrap"><table><thead><tr><th>Счёт</th><th>Клиент</th><th>Оплачен</th><th>Отгружен (УПД)</th><th class="num">Выручка без НДС</th><th class="num">Прибыль</th></tr></thead><tbody>
-    ${cred.map((i) => `<tr><td class="nowrap">${i.no}${i.isReturn ? ' <span class="badge b-red">возврат</span>' : ''}${i.subBy ? ' <span class="badge b-violet" title="Счёт закрыт, пока вас замещали">замещал(а) ' + A.esc(A.byId(i.subBy).name.split(' ')[0]) + ' · вам ' + A.pc(i.share, 0) + '</span>' : ''}${i.subFor ? ' <span class="badge b-violet" title="Счёт коллеги, закрытый, пока вы его замещали">замещение ' + A.esc(A.byId(i.subFor).name.split(' ')[0]) + ' · вам ' + A.pc(i.share, 0) + '</span>' : ''}${!i.isReturn && i.part === c.big && c.bigShare >= M.single.share ? ' <span class="badge b-amber" title="Крупнейшая сделка, от ' + A.pc(M.single.share, 0) + ' прибыли">крупная</span>' : ''}${i.noCost ? ' <span class="badge b-amber" title="Строки УПД без себестоимости — прибыль по оценке НОВЫ">оценка: ' + i.noCost.lines + ' стр.</span>' : ''}</td><td>${A.esc(i.client)}</td><td>${i.isReturn ? '—' : +i.paid + '.12'}</td><td>${+i.shipped}.12</td><td class="num">${A.nf(i.revenue)}</td><td class="num ${i.part < 0 ? 'minus' : ''}">${A.nf(i.part)}${i.share < 1 ? `<div class="small muted">${A.pc(i.share, 0)} от ${A.nf(i.full)}</div>` : ''}${i.noCost ? `<div class="small muted">из них оценка ${A.nf(i.noCost.est * i.share)}</div>` : ''}</td></tr>`).join('')}
+    <div class="table-wrap"><table><thead><tr><th>Счёт</th><th>Клиент</th><th>Оплачен</th><th>Отгружен (УПД)</th><th class="num">Выручка без НДС</th><th class="num">Прибыль</th>${canSplit ? '<th>Деление</th>' : ''}</tr></thead><tbody>
+    ${cred.map((i) => `<tr class="${i.subBy || i.subFor ? 'subst-row' : ''}"><td class="nowrap">${i.no}${i.isReturn ? ' <span class="badge b-red">возврат</span>' : ''}${i.subBy ? ' <span class="badge b-violet" title="Счёт закрыт, пока вас замещали">замещал(а) ' + A.esc(A.byId(i.subBy).name.split(' ')[0]) + ' · вам ' + A.pc(i.share, 0) + '</span>' : ''}${i.split && i.split.manual ? ' <span class="badge b-gray" title="' + A.esc((i.split.by || '') + ': ' + (i.split.reason || '')) + '">вручную</span>' : ''}${i.subFor ? ' <span class="badge b-violet" title="Счёт коллеги, закрытый, пока вы его замещали">замещение ' + A.esc(A.byId(i.subFor).name.split(' ')[0]) + ' · вам ' + A.pc(i.share, 0) + '</span>' : ''}${!i.isReturn && i.part === c.big && c.bigShare >= M.single.share ? ' <span class="badge b-amber" title="Крупнейшая сделка, от ' + A.pc(M.single.share, 0) + ' прибыли">крупная</span>' : ''}${i.noCost ? ' <span class="badge b-amber" title="Строки УПД без себестоимости — прибыль по оценке НОВЫ">оценка: ' + i.noCost.lines + ' стр.</span>' : ''}</td><td>${A.esc(i.client)}</td><td>${i.isReturn ? '—' : +i.paid + '.12'}</td><td>${+i.shipped}.12</td><td class="num">${A.nf(i.revenue)}</td><td class="num ${i.part < 0 ? 'minus' : ''}">${A.nf(i.part)}${i.share < 1 ? `<div class="small muted">${A.pc(i.share, 0)} от ${A.nf(i.full)}</div>` : ''}${i.noCost ? `<div class="small muted">из них оценка ${A.nf(i.noCost.est * i.share)}</div>` : ''}</td>${canSplit ? `<td>${!i.isReturn && !i.subFor ? `<button class="btn sm splitBtn" data-no="${i.no}">${i.subBy ? 'Изменить' : 'Разделить'}</button>` : ''}</td>` : ''}</tr>`).join('')}
     </tbody></table></div>
-    <p class="small muted" style="margin-bottom:0">Прибыль = выручка УПД без НДС − фактическая себестоимость из SUN; строки без себестоимости — по оценке НОВЫ. Засчитывается МК, который стоял на счёте в момент оплаты, в месяц, когда счёт стал и оплачен, и отгружен. Возврат уменьшает прибыль месяца возврата. Если счёт оплачен или отгружен, пока МК отсутствовал и его замещал коллега, прибыль счёта делится между ними в долях из настроек.</p>
+    <p class="small muted" style="margin-bottom:0">Прибыль = выручка УПД без НДС − фактическая себестоимость из SUN; строки без себестоимости — по оценке НОВЫ. Засчитывается МК, который стоял на счёте в момент оплаты, в месяц, когда счёт стал и оплачен, и отгружен. Возврат уменьшает прибыль месяца возврата. Если сделка свершилась (оплачена и отгружена), пока МК отсутствовал и его замещал коллега, прибыль делится между ними: по умолчанию ${A.pc(M.subst.mainShare, 0)} / ${A.pc(1 - M.subst.mainShare, 0)}, по отдельной сделке РОП может поставить свою долю или добавить сделку к делению вручную.</p>
   </div>
 
   <details class="card card-pad" id="rules"><summary><b>Правила мотивации ${D.MONTH.title.toLowerCase()}</b></summary>
@@ -158,10 +163,34 @@ if (!mk) {
       <li>В прибыль идут счета, которые отгружены по УПД и оплачены полностью.</li>
       <li>Защита от одной сделки: если крупнейшая сделка — от ${A.pc(M.single.share, 0)} прибыли, диапазон определяется по прибыли без неё.</li>
       <li>SLA ниже ${A.pc(M.sla.threshold, 0)}: за каждый пункт − ${A.pc(M.sla.cutPct, 0)} премии, но не меньше ${A.rub(M.sla.cutMin)}. Оклад не снижается.</li>
+      <li>Замещение: сделка, свершившаяся во время вашего отсутствия, делится с заместителем — по умолчанию ${A.pc(M.subst.mainShare, 0)} вам, ${A.pc(1 - M.subst.mainShare, 0)} заместителю.</li>
       <li>Максимум ЗП до снижений — ${A.rub(M.cap)}.</li>
     </ul>
     <p class="small muted" style="margin-bottom:0">Утверждено: ${A.esc(M.by)}, ${M.at}.</p>
   </details>`;
+
+  // Деление сделки вручную (РОП)
+  root.querySelectorAll('.splitBtn').forEach((b) => (b.onclick = () => {
+    document.getElementById('splitForm')?.remove();
+    const i = credAll.find((x) => x.no === b.dataset.no);
+    const tr = document.createElement('tr');
+    tr.id = 'splitForm';
+    tr.innerHTML = `<td colspan="7"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+      <label class="small">Замещающий<br><select class="select" id="spSub">${others.map((m) => `<option value="${m.id}" ${m.id === i.subBy ? 'selected' : ''}>${A.esc(m.name)}</option>`).join('')}</select></label>
+      <label class="small">Доля ${A.esc(mk.name.split(' ')[0])}, %<br><input class="input" id="spShare" type="number" min="0" max="100" step="5" value="${Math.round((i.subBy ? i.share : M.subst.mainShare) * 100)}" style="width:90px"></label>
+      <label class="small" style="flex:1;min-width:220px">Причина<br><input class="input" id="spReason" placeholder="например: вёл переговоры и оплату, пока МК был в отпуске" value="${A.esc(i.split?.reason || '')}"></label>
+      <button class="btn primary sm" id="spSave">Сохранить</button>${i.split && i.split.manual ? '<button class="btn sm" id="spDel">Убрать ручное деление</button>' : ''}
+      <span class="small minus" id="spMsg"></span></div></td>`;
+    b.closest('tr').after(tr);
+    tr.querySelector('#spSave').onclick = () => {
+      const share = parseFloat(tr.querySelector('#spShare').value), reason = tr.querySelector('#spReason').value.trim();
+      if (!(share >= 0 && share <= 100)) { tr.querySelector('#spMsg').textContent = 'Доля — от 0 до 100%'; return; }
+      if (!reason) { tr.querySelector('#spMsg').textContent = 'Укажите причину — её увидят оба МК'; return; }
+      A.load().splits[i.no] = { sub: tr.querySelector('#spSub').value, main: share / 100, by: u.name, at: D.TODAY, reason };
+      A.save(); location.reload();
+    };
+    tr.querySelector('#spDel')?.addEventListener('click', () => { delete A.load().splits[i.no]; A.save(); location.reload(); });
+  }));
 }
 }
 </script>

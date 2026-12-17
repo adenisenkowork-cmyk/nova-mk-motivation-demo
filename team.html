@@ -26,7 +26,7 @@ if (u.role === 'communicator') {
   let dept = u.role === 'sales_head' ? u.dept : (p.get('dept') || '');
   let mode = p.get('mode') || 'now', sortKey = p.get('sort') || 'total', dir = -1;
   const setUrl = () => { const q = new URLSearchParams(); if (dept && u.role !== 'sales_head') q.set('dept', dept); if (mode !== 'now') q.set('mode', mode); if (sortKey !== 'total') q.set('sort', sortKey); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); };
-  const COLS = [['name', 'Коммуникатор'], ['profit', 'Прибыль'], ['est', 'Из неё по оценке'], ['bigShare', 'Крупнейшая сделка'], ['rate', '% диапазона'], ['sla', 'SLA'], ['cut', 'Снижение за SLA'], ['opp', 'Возможности'], ['total', 'Начислено'], ['hand', 'На руки']];
+  const COLS = [['name', 'Коммуникатор'], ['profit', 'Прибыль'], ['est', 'Из неё по оценке'], ['bigShare', 'Крупнейшая сделка'], ['rate', '% диапазона'], ['sla', 'SLA'], ['cut', 'Снижение за SLA'], ['subst', 'Замещения'], ['opp', 'Возможности'], ['total', 'Начислено'], ['hand', 'На руки']];
   // Возможности отдела: те же четыре группы, что у МК, по всем МК, которых видит руководитель
   let oppTab = 'paidNotShipped';
   const LV = { high: ['b-green', 'высокая'], mid: ['b-amber', 'средняя'], low: ['b-gray', 'низкая'] };
@@ -51,6 +51,7 @@ if (u.role === 'communicator') {
   }
   function draw() {
     const list = A.mks().filter((m) => A.canSee(u, m) && (!dept || m.dept === dept)).map((m) => ({ m, c: A.calc(m, mode) }));
+    list.forEach((x) => { const s = A.substOf(x.m); x.c.subst = s.got - s.gave; x.c.substS = s; });
     list.forEach((x) => { x.c.opp = A.sum(x.m.paidNotShipped, (q) => q.profit) + A.sum(x.m.sentUnpaid, (q) => q.profit * A.prob({ ...q, cSent: q.cSent, cPaid: q.cPaid }).p); });
     const val = (x, k) => (k === 'name' ? x.m.name : x.c[k] ?? 0);
     list.sort((a, b) => (sortKey === 'name' ? a.m.name.localeCompare(b.m.name) * -dir : (val(a, sortKey) - val(b, sortKey)) * dir));
@@ -79,12 +80,13 @@ if (u.role === 'communicator') {
       <td class="num">${c.lowered ? `<span class="badge b-amber" title="Диапазон сделала одна сделка">${A.pc(c.rate)} ← ${A.pc(c.rateFull)}</span>` : A.pc(c.rate)}</td>
       <td class="num ${c.slaPts ? 'minus' : ''}">${c.sla == null ? '—' : A.pc(c.sla, 0)}</td>
       <td class="num">${c.cut ? '<span class="minus">− ' + A.nf(c.cut) + '</span>' : '0'}</td>
+      <td class="num">${c.substS.gotN || c.substS.gaveN ? `<span class="subst-tag" title="За замещение коллег +${A.nf(c.substS.got)} · ушло заместителю ${A.nf(c.substS.gave)}">${c.subst >= 0 ? '+' : '−'}${A.nf(Math.abs(c.subst))}</span>` : '<span class="muted">0</span>'}</td>
       <td class="num" title="Ожидаемая прибыль: оплаченные неотгруженные + отправленные с учётом вероятности оплаты">${A.nf(c.opp)}</td>
       <td class="num"><b>${A.nf(c.total)}</b></td>
       <td class="num">${A.nf(c.hand)}</td></tr>`).join('')}
     </tbody></table></div>
     ${oppBlock(list)}
-    <p class="small muted">РОП видит МК своего отдела, руководство — всех. Коммуникатор этой страницы не видит. Строка открывает мотивацию МК так, как её видит он сам.</p>`;
+    <p class="small muted">РОП видит МК своего отдела. Коммуникатор этой страницы не видит. Строка открывает мотивацию МК так, как её видит он сам.</p>`;
     root.querySelectorAll('#oppTabs a').forEach((a) => (a.onclick = (e) => { e.preventDefault(); oppTab = a.dataset.k; draw(); }));
     root.querySelector('#dept')?.addEventListener('change', (e) => { dept = e.target.value; setUrl(); draw(); });
     root.querySelectorAll('#mode button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; setUrl(); draw(); }));
