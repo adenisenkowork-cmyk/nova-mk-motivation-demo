@@ -76,7 +76,11 @@
     const absent = id === 'mk17' ? 4 : id === 'mk18' ? 1 : 0; // отпуск / отгул в прошедших днях
     const today = { mail: 20 + Math.floor(rnd() * 70) };
     today.ok = Math.round(today.mail * Math.min(1, sla + (rnd() - 0.5) * 0.15));
-    USERS.push({ id, name, role: 'communicator', dept, credited, notLoaded, notSent, sentUnpaid, paidNotShipped, mail: mailNow, ok: okNow,
+    // Задачи фокуса: обработаны за 1 рабочий час от момента, когда задача стала доступна МК (без rnd — чтобы не сдвигать остальные данные)
+    const tShare = Math.max(0.3, Math.min(1, sla + (((i * 37) % 11) - 5) / 50));
+    const tasks = Math.round(mailNow * (0.25 + ((i * 13) % 7) / 20)), tasksOk = Math.round(tasks * tShare);
+    today.tasks = Math.round(today.mail * 0.4); today.tasksOk = Math.round(today.tasks * tShare);
+    USERS.push({ id, name, role: 'communicator', dept, credited, notLoaded, notSent, sentUnpaid, paidNotShipped, mail: mailNow, ok: okNow, tasks, tasksOk,
       absentPassed: absent, absentPlanned: id === 'mk9' ? 3 : 0, today,
       // Отсутствия с заместителем (core_user_absences.substitute_id). Без заместителя прибыль не делится
       absences: id === 'mk17' ? [{ from: '08', to: '11', sub: 'mk15' }] : id === 'mk18' ? [{ from: '14', to: '14', sub: null }] : [] });

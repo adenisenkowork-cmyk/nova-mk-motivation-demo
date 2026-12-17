@@ -2,7 +2,7 @@
  * Расчёт один на все экраны — calc(). Видимость — canSee(). На них же работает автотест. */
 (function () {
   const D = window.DEMO;
-  const KEY = 'mkmotiv.v5';
+  const KEY = 'mkmotiv.v6';
 
   // ── Хранилище: роль и правки мотивации (версии по месяцам) ──
   let mem = null;
@@ -94,14 +94,16 @@
     const st = stepOf(profit, big, M);
     const bonusFull = profit * st.rateFull, bonus = profit * st.rate;
     const prem = Math.min(bonus, Math.max(0, M.cap - salary));
-    const sla = mk.mail > 0 ? mk.ok / mk.mail : null;
-    const slaPts = cutPoints(sla, M.sla.threshold, mk.mail, M.sla.minMail);
+    // SLA одним котлом: письма клиентов + задачи фокуса, обработанные за 1 рабочий час
+    const slaN = mk.mail + (mk.tasks || 0), slaOk = mk.ok + (mk.tasksOk || 0);
+    const sla = slaN > 0 ? slaOk / slaN : null;
+    const slaPts = cutPoints(sla, M.sla.threshold, slaN, M.sla.minMail);
     const slaCut = slaPts * Math.max(M.sla.cutPct * prem, M.sla.cutMin);
     const cut = Math.min(prem, slaCut);
     const total = salary + prem - cut;
     return { mode, profit, profitNow, est, big, bigShare: profit ? big / profit : 0, worked, workedNow, salary, ...st, bonusFull, bonus, lost: bonusFull - bonus,
       prem, capped: bonus > prem, sla, slaPts, slaCut: cut, cut, total,
-      hand: total * (1 - M.ndfl), slaSkip: sla != null && mk.mail < M.sla.minMail };
+      hand: total * (1 - M.ndfl), slaSkip: sla != null && slaN < M.sla.minMail, slaN, slaOk };
   }
   // Вероятность оплаты отправленного счёта: сглаженная конверсия клиента × поправки (VIP, ПК, открыт, давность)
   function prob(q, M = mot()) {

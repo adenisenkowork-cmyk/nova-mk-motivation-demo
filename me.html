@@ -32,7 +32,7 @@ if (!mk) {
   const own = u.id === mk.id;
   const showFc = !own || M.showForecast !== false; // РОП прогноз видит всегда, МК — если включено в настройках
   const next = M.matrix[f.full + 1];
-  const need = A.toThreshold(mk.ok, mk.mail, M.sla.threshold);
+  const need = A.toThreshold(c.slaOk, c.slaN, M.sla.threshold);
   const credAll = A.creditedOf(mk);
   const cred = credAll.slice().sort((a, b) => b.part - a.part);
   const S = A.substOf(mk);
@@ -125,14 +125,19 @@ if (!mk) {
     </div>
 
     <div class="card card-pad" id="sla">
-      <h3 style="margin-top:0">SLA — письмо обработано за 1 час</h3>
+      <h3 style="margin-top:0">SLA — письма и задачи фокуса за 1 час</h3>
       <div class="big ${c.slaPts ? 'minus' : ''}">${c.sla == null ? '—' : A.pc(c.sla)}</div>
       <div class="gauge"><i class="${c.slaPts ? 'bad' : ''}" style="width:${(c.sla || 0) * 100}%"></i><u style="left:${M.sla.threshold * 100}%"></u></div>
-      <div class="small muted">${A.nf(mk.ok)} из ${A.nf(mk.mail)} писем с начала месяца · порог ${A.pc(M.sla.threshold, 0)} · сегодня ${mk.today.mail ? A.pc(mk.today.ok / mk.today.mail, 0) : '—'} (${mk.today.ok} из ${mk.today.mail})</div>
-      <p id="slaNote">${c.slaSkip ? `Писем меньше ${M.sla.minMail} — SLA не считается.` : c.slaPts
-        ? `${c.slaPts} п. ниже порога → <span class="minus">− ${A.rub(c.prem ? c.slaCut : f.slaCut)}</span>${c.prem ? '' : ' в прогнозе (сейчас премии нет — снижать нечего)'}. Чтобы выйти на порог, обработайте вовремя ещё <b>${A.nf(need)}</b> писем подряд.`
+      <div class="small muted">${A.nf(c.slaOk)} из ${A.nf(c.slaN)} вовремя с начала месяца · порог ${A.pc(M.sla.threshold, 0)}</div>
+      <table class="breakdown" id="slaParts" style="margin-top:8px"><thead><tr><th></th><th class="num">Вовремя</th><th class="num">Всего</th><th class="num">Доля</th><th class="num">Сегодня</th></tr></thead><tbody>
+        <tr><td>Письма клиентов</td><td class="num">${A.nf(mk.ok)}</td><td class="num">${A.nf(mk.mail)}</td><td class="num">${mk.mail ? A.pc(mk.ok / mk.mail, 0) : '—'}</td><td class="num">${mk.today.ok} из ${mk.today.mail}</td></tr>
+        <tr><td>Задачи фокуса</td><td class="num">${A.nf(mk.tasksOk)}</td><td class="num">${A.nf(mk.tasks)}</td><td class="num">${mk.tasks ? A.pc(mk.tasksOk / mk.tasks, 0) : '—'}</td><td class="num">${mk.today.tasksOk} из ${mk.today.tasks}</td></tr>
+        <tr class="tot"><td>SLA</td><td class="num">${A.nf(c.slaOk)}</td><td class="num">${A.nf(c.slaN)}</td><td class="num">${c.sla == null ? '—' : A.pc(c.sla, 0)}</td><td class="num">${mk.today.ok + mk.today.tasksOk} из ${mk.today.mail + mk.today.tasks}</td></tr>
+      </tbody></table>
+      <p id="slaNote">${c.slaSkip ? `Писем и задач меньше ${M.sla.minMail} — SLA не считается.` : c.slaPts
+        ? `${c.slaPts} п. ниже порога → <span class="minus">− ${A.rub(c.prem ? c.slaCut : f.slaCut)}</span>${c.prem ? '' : ' в прогнозе (сейчас премии нет — снижать нечего)'}. Чтобы выйти на порог, обработайте вовремя ещё <b>${A.nf(need)}</b> писем или задач фокуса подряд.`
         : `Выше порога — снижения нет.`}</p>
-      <p class="small muted" style="margin-bottom:0">Вовремя — ответ или «ответ не нужен» в течение рабочего часа (пн–пт 08:00–17:00). Не считаются письма, на которые ответила автоотправка счёта, и письма в дни отсутствия.</p>
+      <p class="small muted" style="margin-bottom:0">Вовремя — в течение рабочего часа (пн–пт 08:00–17:00). Письмо: ответ или «ответ не нужен»; не считаются письма, на которые ответила автоотправка счёта. Задача фокуса: любой итог с отчётом (сделано, не дозвонился, отложено с причиной), час — от момента, когда задача стала доступна. Дни отсутствия не считаются.</p>
     </div>
   </div>
 
@@ -162,7 +167,7 @@ if (!mk) {
       <li>Бонус = процент диапазона × <b>вся</b> прибыль месяца. До ${A.rub(M.matrix[0][0])} бонуса нет.</li>
       <li>В прибыль идут счета, которые отгружены по УПД и оплачены полностью.</li>
       <li>Защита от одной сделки: если крупнейшая сделка — от ${A.pc(M.single.share, 0)} прибыли, диапазон определяется по прибыли без неё.</li>
-      <li>SLA ниже ${A.pc(M.sla.threshold, 0)}: за каждый пункт − ${A.pc(M.sla.cutPct, 0)} премии, но не меньше ${A.rub(M.sla.cutMin)}. Оклад не снижается.</li>
+      <li>SLA — письма клиентов и задачи фокуса вместе, обработанные за 1 рабочий час. Ниже ${A.pc(M.sla.threshold, 0)}: за каждый пункт − ${A.pc(M.sla.cutPct, 0)} премии, но не меньше ${A.rub(M.sla.cutMin)}. Оклад не снижается.</li>
       <li>Замещение: сделка, свершившаяся во время вашего отсутствия, делится с заместителем — по умолчанию ${A.pc(M.subst.mainShare, 0)} вам, ${A.pc(1 - M.subst.mainShare, 0)} заместителю.</li>
       <li>Максимум ЗП до снижений — ${A.rub(M.cap)}.</li>
     </ul>

@@ -78,7 +78,7 @@ if (u.role === 'communicator') {
       <td class="num">${c.est ? `<span class="badge b-amber" title="Строки УПД без себестоимости в SUN — прибыль по оценке НОВЫ">${A.nf(c.est)}</span>` : '<span class="muted">0</span>'}</td>
       <td class="num">${A.nf(c.big)} <span class="small muted">${A.pc(c.bigShare, 0)}</span></td>
       <td class="num">${c.lowered ? `<span class="badge b-amber" title="Диапазон сделала одна сделка">${A.pc(c.rate)} ← ${A.pc(c.rateFull)}</span>` : A.pc(c.rate)}</td>
-      <td class="num ${c.slaPts ? 'minus' : ''}">${c.sla == null ? '—' : A.pc(c.sla, 0)}</td>
+      <td class="num ${c.slaPts ? 'minus' : ''}" title="Письма ${m.ok} из ${m.mail} · задачи фокуса ${m.tasksOk} из ${m.tasks}">${c.sla == null ? '—' : A.pc(c.sla, 0)}</td>
       <td class="num">${c.cut ? '<span class="minus">− ' + A.nf(c.cut) + '</span>' : '0'}</td>
       <td class="num">${c.substS.gotN || c.substS.gaveN ? `<span class="subst-tag" title="За замещение коллег +${A.nf(c.substS.got)} · ушло заместителю ${A.nf(c.substS.gave)}">${c.subst >= 0 ? '+' : '−'}${A.nf(Math.abs(c.subst))}</span>` : '<span class="muted">0</span>'}</td>
       <td class="num" title="Ожидаемая прибыль: оплаченные неотгруженные + отправленные с учётом вероятности оплаты">${A.nf(c.opp)}</td>
