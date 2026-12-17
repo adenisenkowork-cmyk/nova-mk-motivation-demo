@@ -25,26 +25,48 @@ if (u.role === 'communicator') {
   const p = new URLSearchParams(location.search);
   let dept = u.role === 'sales_head' ? u.dept : (p.get('dept') || '');
   let mode = p.get('mode') || 'now', sortKey = p.get('sort') || 'total', dir = -1;
-  const setUrl = () => { const q = new URLSearchParams(); if (dept && u.role === 'director') q.set('dept', dept); if (mode !== 'now') q.set('mode', mode); if (sortKey !== 'total') q.set('sort', sortKey); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); };
-  const COLS = [['name', 'Коммуникатор'], ['profit', 'Прибыль'], ['bigShare', 'Крупнейшая сделка'], ['rate', '% диапазона'], ['sla', 'SLA'], ['cut', 'Снижение за SLA'], ['opp', 'Возможности'], ['total', 'Начислено'], ['hand', 'На руки']];
+  const setUrl = () => { const q = new URLSearchParams(); if (dept && u.role !== 'sales_head') q.set('dept', dept); if (mode !== 'now') q.set('mode', mode); if (sortKey !== 'total') q.set('sort', sortKey); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); };
+  const COLS = [['name', 'Коммуникатор'], ['profit', 'Прибыль'], ['est', 'Из неё по оценке'], ['bigShare', 'Крупнейшая сделка'], ['rate', '% диапазона'], ['sla', 'SLA'], ['cut', 'Снижение за SLA'], ['opp', 'Возможности'], ['total', 'Начислено'], ['hand', 'На руки']];
+  // Возможности отдела: те же четыре группы, что у МК, по всем МК, которых видит руководитель
+  let oppTab = 'paidNotShipped';
+  const LV = { high: ['b-green', 'высокая'], mid: ['b-amber', 'средняя'], low: ['b-gray', 'низкая'] };
+  function oppBlock(list) {
+    const G = {
+      paidNotShipped: ['Оплачены, не отгружены', (m) => m.paidNotShipped, (q) => q.profit, (q) => `оплачен ${+q.paid}.12 · ${A.esc(q.state)}`],
+      sentUnpaid: ['Отправлены, не оплачены', (m) => m.sentUnpaid.map((q) => ({ ...q, pr: A.prob(q) })), (q) => q.profit * q.pr.p, (q) => `<span class="badge ${LV[q.pr.level][0]}">${LV[q.pr.level][1]} · ${A.pc(q.pr.p, 0)}</span> <span class="small muted">${A.esc(q.pr.why.join(' · '))}</span>`],
+      notSent: ['Готовы, не отправлены', (m) => m.notSent, (q) => q.profit, (q) => `готов с ${+q.readySince}.12`],
+      notLoaded: ['Не догружены', (m) => m.notLoaded, (q) => q.profit, (q) => `${q.ready}% · ${A.esc(q.blocker)}`],
+    };
+    const rows = (k) => list.flatMap(({ m }) => G[k][1](m).map((q) => ({ m, q, v: G[k][2](q) }))).sort((a, b) => b.v - a.v);
+    const cur = rows(oppTab);
+    return `<div class="card card-pad" id="teamOpp" style="margin-top:12px">
+      <h3 style="margin:0 0 4px">Возможности отдела</h3>
+      <p class="small muted" style="margin:0 0 8px">Счета всех МК, которые могут добавить прибыль в этом месяце. Сверху — самые ценные${oppTab === 'sentUnpaid' ? ' с учётом вероятности оплаты' : ''}.</p>
+      <div class="tabstrip" id="oppTabs">${Object.entries(G).map(([k, g]) => { const r = rows(k); return `<a href="#" data-k="${k}" class="${k === oppTab ? 'on' : ''}">${g[0]} <span class="small muted">${r.length} · ${A.nf(A.sum(r, (x) => x.q.profit))} ₽</span></a>`; }).join('')}</div>
+      <div class="table-wrap"><table id="teamOppTab"><thead><tr><th>Коммуникатор</th><th>Счёт</th><th>Клиент</th><th class="num">Прибыль (оценка)</th>${oppTab === 'sentUnpaid' ? '<th class="num">Ожидаемая</th>' : ''}<th>Состояние</th></tr></thead><tbody>
+      ${cur.slice(0, 20).map(({ m, q, v }) => `<tr data-mk="${m.id}"><td><a href="me.html?mk=${m.id}&opp=${oppTab}">${A.esc(m.name)}</a></td><td class="nowrap"><a href="#" title="Открыть счёт в НОВЕ">${q.no}</a>${q.vip ? ' <span class="badge b-violet">VIP</span>' : ''}</td><td>${A.esc(q.client)}</td><td class="num">${A.nf(q.profit)}</td>${oppTab === 'sentUnpaid' ? `<td class="num">${A.nf(v)}</td>` : ''}<td>${G[oppTab][3](q)}</td></tr>`).join('')}
+      </tbody></table></div>
+      ${cur.length > 20 ? `<p class="small muted" style="margin-bottom:0">Показаны 20 из ${cur.length}. Остальные — в мотивации каждого МК.</p>` : ''}
+    </div>`;
+  }
   function draw() {
     const list = A.mks().filter((m) => A.canSee(u, m) && (!dept || m.dept === dept)).map((m) => ({ m, c: A.calc(m, mode) }));
     list.forEach((x) => { x.c.opp = A.sum(x.m.paidNotShipped, (q) => q.profit) + A.sum(x.m.sentUnpaid, (q) => q.profit * A.prob({ ...q, cSent: q.cSent, cPaid: q.cPaid }).p); });
     const val = (x, k) => (k === 'name' ? x.m.name : x.c[k] ?? 0);
     list.sort((a, b) => (sortKey === 'name' ? a.m.name.localeCompare(b.m.name) * -dir : (val(a, sortKey) - val(b, sortKey)) * dir));
-    const T = { profit: A.sum(list, (x) => x.c.profit), total: A.sum(list, (x) => x.c.total), cut: A.sum(list, (x) => x.c.cut), lost: A.sum(list, (x) => x.c.lost) };
+    const T = { est: A.sum(list, (x) => x.c.est), estN: list.filter((x) => x.c.est).length, profit: A.sum(list, (x) => x.c.profit), total: A.sum(list, (x) => x.c.total), cut: A.sum(list, (x) => x.c.cut), lost: A.sum(list, (x) => x.c.lost) };
     const low = list.filter((x) => x.c.slaPts).length, lowered = list.filter((x) => x.c.lowered).length;
     root.innerHTML = `
     <div class="page-header">
       <div><h1>Мотивация отдела <span class="pin" title="Закрепить в шапке">📌</span></h1><p>${D.MONTH.title} · <span class="fresh">обновлено в 10:42 · прибыль по УПД</span></p></div>
       <div class="filters">
-        ${u.role === 'director' ? `<select class="select" id="dept"><option value="">Все отделы</option>${Object.entries(D.DEPTS).map(([k, v]) => `<option value="${k}" ${k === dept ? 'selected' : ''}>${v}</option>`).join('')}</select>` : `<span class="badge b-gray">${D.DEPTS[dept]}</span>`}
+        ${u.role !== 'sales_head' ? `<select class="select" id="dept"><option value="">Все отделы</option>${Object.entries(D.DEPTS).map(([k, v]) => `<option value="${k}" ${k === dept ? 'selected' : ''}>${v}</option>`).join('')}</select>` : `<span class="badge b-gray">${D.DEPTS[dept]}</span>`}
         <div class="seg" id="mode"><button data-m="now" class="${mode === 'now' ? 'on' : ''}">На сегодня</button><button data-m="forecast" class="${mode === 'forecast' ? 'on' : ''}">Прогноз на конец месяца</button></div>
       </div>
     </div>
     <div class="kpis" id="kpis">
-      <div class="kpi card card-pad"><div class="v">${A.rub(T.profit)}</div><div class="l">прибыль ${list.length} МК</div></div>
-      <div class="kpi card card-pad"><div class="v">${A.rub(T.total)}</div><div class="l">ФОТ начислено · ${T.profit ? A.pc(T.total / T.profit, 2) : '—'} от прибыли</div></div>
+      <div class="kpi card card-pad"><div class="v">${A.rub(T.profit)}</div><div class="l">прибыль ${list.length} МК · по оценке НОВЫ ${A.rub(T.est)} у ${T.estN} МК</div></div>
+      <div class="kpi card card-pad"><div class="v">${A.rub(T.total)}</div><div class="l">ФОТ начислено · ${T.profit ? A.pc(T.total / T.profit, 2) : '—'} от прибыли · с взносами ${A.rub(T.total * (1 + A.mot().ins))}</div></div>
       <div class="kpi card card-pad"><div class="v">${A.rub(T.cut)}</div><div class="l">снижения за SLA · ${low} МК</div></div>
       <div class="kpi card card-pad"><div class="v">${A.rub(T.lost)}</div><div class="l">понижено защитой от одной сделки · ${lowered} МК</div></div>
     </div>
@@ -52,6 +74,7 @@ if (u.role === 'communicator') {
     ${list.map(({ m, c }) => `<tr data-mk="${m.id}">
       <td><a href="me.html?mk=${m.id}">${A.esc(m.name)}</a>${m.absentPassed || m.absentPlanned ? ` <span class="badge b-gray" title="Отсутствие в этом месяце">отсутствие</span>` : ''}</td>
       <td class="num">${A.nf(c.profit)}</td>
+      <td class="num">${c.est ? `<span class="badge b-amber" title="Строки УПД без себестоимости в SUN — прибыль по оценке НОВЫ">${A.nf(c.est)}</span>` : '<span class="muted">0</span>'}</td>
       <td class="num">${A.nf(c.big)} <span class="small muted">${A.pc(c.bigShare, 0)}</span></td>
       <td class="num">${c.lowered ? `<span class="badge b-amber" title="Диапазон сделала одна сделка">${A.pc(c.rate)} ← ${A.pc(c.rateFull)}</span>` : A.pc(c.rate)}</td>
       <td class="num ${c.slaPts ? 'minus' : ''}">${c.sla == null ? '—' : A.pc(c.sla, 0)}</td>
@@ -60,7 +83,9 @@ if (u.role === 'communicator') {
       <td class="num"><b>${A.nf(c.total)}</b></td>
       <td class="num">${A.nf(c.hand)}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="small muted">РОП видит МК своего отдела, директор по продажам — всех. Коммуникатор этой страницы не видит. Строка открывает мотивацию МК так, как её видит он сам.</p>`;
+    ${oppBlock(list)}
+    <p class="small muted">РОП видит МК своего отдела, руководство — всех. Коммуникатор этой страницы не видит. Строка открывает мотивацию МК так, как её видит он сам.</p>`;
+    root.querySelectorAll('#oppTabs a').forEach((a) => (a.onclick = (e) => { e.preventDefault(); oppTab = a.dataset.k; draw(); }));
     root.querySelector('#dept')?.addEventListener('change', (e) => { dept = e.target.value; setUrl(); draw(); });
     root.querySelectorAll('#mode button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; setUrl(); draw(); }));
     root.querySelectorAll('th.sort').forEach((th) => (th.onclick = () => { const k = th.dataset.k; dir = k === sortKey ? -dir : -1; sortKey = k; setUrl(); draw(); }));

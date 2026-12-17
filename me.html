@@ -30,6 +30,7 @@ if (!mk) {
 } else {
   const c = A.calc(mk, 'now'), f = A.calc(mk, 'forecast');
   const own = u.id === mk.id;
+  const showFc = !own || M.showForecast !== false; // РОП прогноз видит всегда, МК — если включено в настройках
   const next = M.matrix[f.full + 1];
   const need = A.toThreshold(mk.ok, mk.mail, M.sla.threshold);
   const cred = mk.credited.slice().sort((a, b) => b.profit - a.profit);
@@ -77,20 +78,20 @@ if (!mk) {
 
   <div class="hero">
     <div class="card main" id="hNow"><div class="l">Начислено на сегодня</div><div class="v">${A.rub(c.total)}</div><div class="s">если бы месяц закончился сегодня · на руки ${A.rub(c.hand)}</div></div>
-    <div class="card" id="hFc"><div class="l">Прогноз на конец месяца</div><div class="v">${A.rub(f.total)}</div><div class="s">при текущем темпе · на руки ${A.rub(f.hand)}</div></div>
+    ${showFc ? '' : '<!--'}<div class="card" id="hFc"><div class="l">Прогноз на конец месяца</div><div class="v">${A.rub(f.total)}</div><div class="s">при текущем темпе · на руки ${A.rub(f.hand)}</div></div>${showFc ? '' : '-->'}
     <div class="card" id="hProfit"><div class="l">Прибыль в мотивации</div><div class="v">${A.rub(c.profit)}</div><div class="s">${mk.credited.length} счетов отгружены и оплачены</div></div>
     <div class="card" id="hOpp"><div class="l">Возможности</div><div class="v" style="color:hsl(var(--blue))">+${A.rub(expAll.total - c.total)}</div><div class="s">к ЗП, если оплатят и отгрузят вероятные счета</div></div>
   </div>
 
   <div class="card card-pad" style="margin-bottom:12px" id="range">
     <h3 style="margin:0">Диапазон прибыли — процент от всей прибыли</h3>
-    ${A.scaleHtml(c, M, f)}
+    ${A.scaleHtml(c, M, showFc ? f : null)}
     <p style="margin:6px 0 0" id="rangeText">${c.lowered
       ? `Прибыль ${A.rub(c.profit)} — диапазон ${A.rangeText(M, c.full)}, но его сделала одна сделка (${A.rub(c.big)}, ${A.pc(c.bigShare, 0)} прибыли). Без неё ${A.rub(c.profit - c.big)} — диапазон ${A.rangeText(M, c.s)}: <b>${A.pc(c.rate)}</b> вместо ${A.pc(c.rateFull)}, это <span class="minus">− ${A.rub(c.lost)}</span>.`
       : c.s < 0 ? `Прибыль ${A.rub(c.profit)} — ниже первого диапазона: бонуса пока нет, только оклад. До ${A.pc(M.matrix[0][1])} не хватает ${A.rub(M.matrix[0][0] - c.profit)}.`
       : `Прибыль ${A.rub(c.profit)} — диапазон ${A.rangeText(M, c.s)}: <b>${A.pc(c.rate)}</b> × ${A.rub(c.profit)} = ${A.rub(c.bonus)}.`}
-      ${f.s !== c.s ? ` При текущем темпе к концу месяца — ${A.pc(f.rate)} (синий пунктир).` : ''}
-      ${next ? ` До диапазона ${A.pc(next[1])} к концу месяца не хватит ${A.rub(Math.max(0, next[0] - f.profit))}.` : ''}</p>
+      ${showFc && f.s !== c.s ? ` При текущем темпе к концу месяца — ${A.pc(f.rate)} (синий пунктир).` : ''}
+      ${showFc && next ? ` До диапазона ${A.pc(next[1])} к концу месяца не хватит ${A.rub(Math.max(0, next[0] - f.profit))}.` : ''}</p>
     ${c.lowered ? `<div class="note amber small" style="margin-top:8px">Защита от одной сделки: если крупнейшая сделка — от ${A.pc(M.single.share, 0)} прибыли месяца, диапазон определяется по прибыли без неё. Ещё сделки на ${A.rub(Math.max(0, M.matrix[c.full][0] - (c.profit - c.big)))} — и процент вернётся.</div>` : ''}
   </div>
 
@@ -106,17 +107,17 @@ if (!mk) {
   <div class="grid2">
     <div class="card card-pad" id="calc">
       <h3 style="margin-top:0">Из чего складывается</h3>
-      <table class="breakdown"><thead><tr><th></th><th class="num">На сегодня, ₽</th><th class="num">Прогноз, ₽</th></tr></thead><tbody>
+      <table class="breakdown"><thead><tr><th></th><th class="num">На сегодня, ₽</th>${showFc ? '<th class="num">Прогноз, ₽</th>' : ''}</tr></thead><tbody>
         ${[['Оклад за отработанные дни', `${A.nf(c.salary)}<div class="small muted">${c.worked} из ${D.MONTH.workDays} дн.</div>`, `${A.nf(f.salary)}<div class="small muted">${f.worked} из ${D.MONTH.workDays} дн.</div>`],
           ['Бонус за прибыль', `${A.nf(c.bonusFull)}<div class="small muted">${A.pc(c.rateFull)}</div>`, `${A.nf(f.bonusFull)}<div class="small muted">${A.pc(f.rateFull)}</div>`],
           ['Понижено защитой от одной сделки', minus(c.lost), minus(f.lost)],
           ['Срезано потолком ЗП', minus(c.bonus - c.prem), minus(f.bonus - f.prem)],
           ['Снижение за SLA', minus(c.slaCut), minus(f.slaCut)]]
-          .map(([n, a, b]) => `<tr><td>${n}</td><td class="num">${a}</td><td class="num">${b}</td></tr>`).join('')}
-        <tr class="tot"><td>Итого начислено</td><td class="num">${A.nf(c.total)}</td><td class="num">${A.nf(f.total)}</td></tr>
-        <tr><td>На руки (− НДФЛ ${A.pc(M.ndfl, 0)})</td><td class="num">${A.nf(c.hand)}</td><td class="num">${A.nf(f.hand)}</td></tr>
+          .map(([n, a, b]) => `<tr><td>${n}</td><td class="num">${a}</td>${showFc ? `<td class="num">${b}</td>` : ''}</tr>`).join('')}
+        <tr class="tot"><td>Итого начислено</td><td class="num">${A.nf(c.total)}</td>${showFc ? `<td class="num">${A.nf(f.total)}</td>` : ''}</tr>
+        <tr><td>На руки (− НДФЛ ${A.pc(M.ndfl, 0)})</td><td class="num">${A.nf(c.hand)}</td>${showFc ? `<td class="num">${A.nf(f.hand)}</td>` : ''}</tr>
       </tbody></table>
-      <p class="small muted" style="margin-bottom:0">Предварительно. Окончательная сумма — после закрытия месяца. Прогноз: прибыль за отработанные дни, растянутая на оставшиеся рабочие дни${mk.absentPlanned ? ` без запланированного отсутствия (${mk.absentPlanned} дн.)` : ''}.</p>
+      <p class="small muted" style="margin-bottom:0">Предварительно. Окончательная сумма — после закрытия месяца, до 10-го числа следующего.${showFc ? '' : '<!--'} Прогноз: прибыль за отработанные дни, растянутая на оставшиеся рабочие дни${mk.absentPlanned ? ` без запланированного отсутствия (${mk.absentPlanned} дн.)` : ''}.${showFc ? '' : '-->'}</p>
     </div>
 
     <div class="card card-pad" id="sla">
@@ -140,11 +141,11 @@ if (!mk) {
 
   <div class="card card-pad" id="paid" style="margin-bottom:12px">
     <h3 style="margin-top:0">Счета в мотивации — ${mk.credited.length}</h3>
-    ${noCost.length ? `<div class="note amber small" id="noCost" style="margin-bottom:8px">В ${noCost.length} счетах ${A.sum(noCost, (i) => i.noCost.lines)} строк УПД без себестоимости на ${A.rub(A.sum(noCost, (i) => i.noCost.revenue))} выручки — их прибыль не засчитана. Когда себестоимость появится в учёте, прибыль добавится.</div>` : ''}
+    ${noCost.length ? `<div class="note amber small" id="noCost" style="margin-bottom:8px">В ${noCost.length} счетах ${A.sum(noCost, (i) => i.noCost.lines)} строк УПД без себестоимости на ${A.rub(A.sum(noCost, (i) => i.noCost.revenue))} выручки — себестоимости в SUN пока нет, прибыль по ним взята по оценке НОВЫ: <b>${A.rub(c.est)}</b>. Когда себестоимость появится, оценку заменит факт. Что останется без себестоимости к закрытию месяца (до 10-го числа следующего), войдёт по оценке.</div>` : ''}
     <div class="table-wrap"><table><thead><tr><th>Счёт</th><th>Клиент</th><th>Оплачен</th><th>Отгружен (УПД)</th><th class="num">Выручка без НДС</th><th class="num">Прибыль</th></tr></thead><tbody>
-    ${cred.map((i) => `<tr><td class="nowrap">${i.no}${i.isReturn ? ' <span class="badge b-red">возврат</span>' : ''}${!i.isReturn && i.profit === c.big && c.bigShare >= M.single.share ? ' <span class="badge b-amber" title="Крупнейшая сделка, от ' + A.pc(M.single.share, 0) + ' прибыли">крупная</span>' : ''}${i.noCost ? ' <span class="badge b-gray" title="Строки без себестоимости не засчитаны">без себест.: ' + i.noCost.lines + '</span>' : ''}</td><td>${A.esc(i.client)}</td><td>${i.isReturn ? '—' : +i.paid + '.12'}</td><td>${+i.shipped}.12</td><td class="num">${A.nf(i.revenue)}</td><td class="num ${i.profit < 0 ? 'minus' : ''}">${A.nf(i.profit)}</td></tr>`).join('')}
+    ${cred.map((i) => `<tr><td class="nowrap">${i.no}${i.isReturn ? ' <span class="badge b-red">возврат</span>' : ''}${!i.isReturn && i.profit === c.big && c.bigShare >= M.single.share ? ' <span class="badge b-amber" title="Крупнейшая сделка, от ' + A.pc(M.single.share, 0) + ' прибыли">крупная</span>' : ''}${i.noCost ? ' <span class="badge b-amber" title="Строки УПД без себестоимости — прибыль по оценке НОВЫ">оценка: ' + i.noCost.lines + ' стр.</span>' : ''}</td><td>${A.esc(i.client)}</td><td>${i.isReturn ? '—' : +i.paid + '.12'}</td><td>${+i.shipped}.12</td><td class="num">${A.nf(i.revenue)}</td><td class="num ${i.profit < 0 ? 'minus' : ''}">${A.nf(i.profit + (i.noCost ? i.noCost.est : 0))}${i.noCost ? `<div class="small muted">из них оценка ${A.nf(i.noCost.est)}</div>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="small muted" style="margin-bottom:0">Прибыль = выручка УПД без НДС − фактическая себестоимость из учёта. Засчитывается МК, который стоял на счёте в момент оплаты, в месяц, когда счёт стал и оплачен, и отгружен. Возврат уменьшает прибыль месяца возврата.</p>
+    <p class="small muted" style="margin-bottom:0">Прибыль = выручка УПД без НДС − фактическая себестоимость из SUN; строки без себестоимости — по оценке НОВЫ. Засчитывается МК, который стоял на счёте в момент оплаты, в месяц, когда счёт стал и оплачен, и отгружен. Возврат уменьшает прибыль месяца возврата.</p>
   </div>
 
   <details class="card card-pad" id="rules"><summary><b>Правила мотивации ${D.MONTH.title.toLowerCase()}</b></summary>

@@ -20,14 +20,14 @@ const A = APP, D = A.D, u = A.user();
 A.renderTopbar('settings');
 const root = document.getElementById('root');
 if (!A.canEditMotivation(u)) {
-  root.innerHTML = `<div class="card denied" id="denied"><h2>Нет доступа</h2><p class="muted">Мотивацию меняет директор по продажам.</p></div>`;
+  root.innerHTML = `<div class="card denied" id="denied"><h2>Нет доступа</h2><p class="muted">Мотивацию меняет РОП.</p></div>`;
 } else {
   const st = A.load();
   const MONTHS = [['2026-12', 'Декабрь 2026'], ['2027-01', 'Январь 2027']];
   let month = new URLSearchParams(location.search).get('month') || '2027-01';
   const base = () => st.motivation[month] || JSON.parse(JSON.stringify({ ...st.motivation['2026-12'], status: 'draft', by: '', at: '' }));
   let M = base();
-  const F = [['salary', 'Оклад за полный месяц, ₽', 1, 100], ['cap', 'Максимум ЗП до снижений, ₽', 1, 10000], ['ndfl', 'НДФЛ для «на руки», %', 100, 1],
+  const F = [['salary', 'Оклад за полный месяц, ₽', 1, 100], ['cap', 'Максимум ЗП до снижений, ₽', 1, 10000], ['ndfl', 'НДФЛ для «на руки», %', 100, 1], ['ins', 'Страховые взносы сверх начисления, %', 100, 0.1],
     ['sla.threshold', 'SLA: порог, %', 100, 1], ['sla.cutPct', 'SLA: снижение за пункт, % премии', 100, 0.1], ['sla.cutMin', 'SLA: но не меньше, ₽ за пункт', 1, 50], ['sla.minMail', 'SLA: минимум писем', 1, 1],
     ['single.share', 'Одна сделка: крупная от, % прибыли', 100, 5], ['single.maxDrop', 'Одна сделка: понижать не больше чем на N ступеней (0 — без ограничения)', 1, 1]];
   const get = (o, p) => p.split('.').reduce((x, k) => x[k], o);
@@ -36,10 +36,12 @@ if (!A.canEditMotivation(u)) {
 
   function preview() {
     const cur = st.motivation['2026-12'];
-    const rows = A.mks().map((m) => ({ m, a: A.calc(m, 'forecast', cur), b: A.calc(m, 'forecast', M) }));
-    const ta = A.sum(rows, (r) => r.a.total), tb = A.sum(rows, (r) => r.b.total), pr = A.sum(rows, (r) => r.a.profit);
+    const all = A.mks().map((m) => ({ m, a: A.calc(m, 'forecast', cur), b: A.calc(m, 'forecast', M) }));
+    const rows = all.filter((r) => A.canSee(u, r.m)); // мотивация общая, но по людям РОП видит только свой отдел
+    const ta = A.sum(all, (r) => r.a.total), tb = A.sum(all, (r) => r.b.total), pr = A.sum(all, (r) => r.a.profit);
+    const ca = ta * (1 + cur.ins), cb = tb * (1 + M.ins);
     document.getElementById('pv').innerHTML = `
-      <p>ФОТ отдела по прогнозу декабря: сейчас <b>${A.rub(ta)}</b> (${A.pc(ta / pr, 2)} прибыли) → с этими настройками <b>${A.rub(tb)}</b> (${A.pc(tb / pr, 2)}), <b class="${tb >= ta ? 'diff-up' : 'diff-down'}">${tb >= ta ? '+' : '−'} ${A.rub(Math.abs(tb - ta))}</b>.</p>
+      <p>Мотивация общая для всех отделов. ФОТ всех МК (${all.length}) по прогнозу декабря: сейчас <b>${A.rub(ta)}</b> (${A.pc(ta / pr, 2)} прибыли) → с этими настройками <b>${A.rub(tb)}</b> (${A.pc(tb / pr, 2)}), <b class="${tb >= ta ? 'diff-up' : 'diff-down'}">${tb >= ta ? '+' : '−'} ${A.rub(Math.abs(tb - ta))}</b>. Затраты компании с взносами: ${A.rub(ca)} → ${A.rub(cb)}.</p><p class="small muted">По людям — ваш отдел.</p>
       <div class="table-wrap"><table><thead><tr><th>Коммуникатор</th><th class="num">Прибыль</th><th class="num">Сейчас</th><th class="num">С этими настройками</th><th class="num">Разница</th></tr></thead><tbody>
       ${rows.sort((x, y) => Math.abs(y.b.total - y.a.total) - Math.abs(x.b.total - x.a.total)).map((r) => { const d = r.b.total - r.a.total; return `<tr><td>${A.esc(r.m.name)}</td><td class="num">${A.nf(r.a.profit)}</td><td class="num">${A.nf(r.a.total)}</td><td class="num">${A.nf(r.b.total)}</td><td class="num ${d > 0 ? 'diff-up' : d < 0 ? 'diff-down' : ''}">${Math.round(d) ? (d > 0 ? '+' : '−') + ' ' + A.nf(Math.abs(d)) : '0'}</td></tr>`; }).join('')}
       </tbody></table></div>`;
@@ -53,7 +55,8 @@ if (!A.canEditMotivation(u)) {
     <div class="grid2">
       <div class="card card-pad"><h3 style="margin-top:0">Параметры</h3>
         <div style="display:grid;gap:10px">${F.map(([k, t, mul, s]) => `<label style="display:grid;gap:4px"><span class="small">${t}</span><input class="input" id="f_${k.replace('.', '_')}" data-k="${k}" data-mul="${mul}" type="number" step="${s}" value="${+(get(M, k) * mul).toFixed(4)}"></label>`).join('')}
-        <label class="check"><input type="checkbox" id="f_single_on" ${M.single.on ? 'checked' : ''}> Защита от одной сделки включена</label></div>
+        <label class="check"><input type="checkbox" id="f_single_on" ${M.single.on ? 'checked' : ''}> Защита от одной сделки включена</label>
+        <label class="check"><input type="checkbox" id="f_show_fc" ${M.showForecast !== false ? 'checked' : ''}> Показывать МК прогноз на конец месяца</label></div>
       </div>
       <div class="card card-pad"><h3 style="margin-top:0">Диапазоны прибыли</h3>
         <table class="mxed"><thead><tr><th>От, ₽</th><th>До, ₽</th><th>%</th><th></th></tr></thead><tbody>
@@ -88,6 +91,7 @@ if (!A.canEditMotivation(u)) {
     if (t.dataset.k) set(M, t.dataset.k, num(t.value) / +t.dataset.mul);
     else if (t.dataset.mx) { M.matrix[+t.dataset.mx][+t.dataset.c] = +t.dataset.c ? num(t.value) / 100 : num(t.value); }
     else if (t.id === 'f_single_on') M.single.on = t.checked;
+    else if (t.id === 'f_show_fc') { M.showForecast = t.checked; return; }
     else return;
     preview();
   });

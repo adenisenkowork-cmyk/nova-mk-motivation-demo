@@ -2,7 +2,7 @@
  * Расчёт один на все экраны — calc(). Видимость — canSee(). На них же работает автотест. */
 (function () {
   const D = window.DEMO;
-  const KEY = 'mkmotiv.v2';
+  const KEY = 'mkmotiv.v3';
 
   // ── Хранилище: роль и правки мотивации (версии по месяцам) ──
   let mem = null;
@@ -23,14 +23,14 @@
   const mks = () => D.USERS.filter((u) => u.role === 'communicator');
   const mot = (month = D.MONTH.key) => load().motivation[month];
 
-  // ── Видимость: МК — только себя; РОП — свой отдел; директор — всех ──
+  // ── Видимость: МК — только себя; РОП — свой отдел; руководство — всех ──
   function canSee(viewer, mk) {
     if (!mk || mk.role !== 'communicator') return false;
     if (viewer.role === 'communicator') return viewer.id === mk.id;
     if (viewer.role === 'sales_head') return viewer.dept === mk.dept;
     return viewer.role === 'director';
   }
-  const canEditMotivation = (u) => u.role === 'director';
+  const canEditMotivation = (u) => u.role === 'sales_head'; // решение 17.12.2026: настройки — у РОП
 
   // ── Расчёт ──
   const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
@@ -51,8 +51,10 @@
   // mode: 'now' — если месяц закончится сегодня; 'forecast' — к концу месяца при текущем темпе
   function calc(mk, mode = 'now', M = mot()) {
     const Mo = D.MONTH;
-    const profitNow = sum(mk.credited, (i) => i.profit); // засчитанные: отгружены по УПД и оплачены; возвраты — с минусом
-    const big = mk.credited.reduce((m, i) => Math.max(m, i.isReturn ? 0 : i.profit), 0);
+    // засчитанные: отгружены по УПД и оплачены; возвраты — с минусом. Строки УПД без себестоимости — по оценке НОВЫ
+    const est = sum(mk.credited, (i) => (i.noCost ? i.noCost.est : 0));
+    const profitNow = sum(mk.credited, (i) => i.profit) + est;
+    const big = mk.credited.reduce((m, i) => Math.max(m, i.isReturn ? 0 : i.profit + (i.noCost ? i.noCost.est : 0)), 0);
     const workedNow = Mo.passedDays - mk.absentPassed;
     const remaining = Mo.workDays - Mo.passedDays - mk.absentPlanned;
     const worked = mode === 'now' ? workedNow : workedNow + remaining;
@@ -66,7 +68,7 @@
     const slaCut = slaPts * Math.max(M.sla.cutPct * prem, M.sla.cutMin);
     const cut = Math.min(prem, slaCut);
     const total = salary + prem - cut;
-    return { mode, profit, profitNow, big, bigShare: profit ? big / profit : 0, worked, workedNow, salary, ...st, bonusFull, bonus, lost: bonusFull - bonus,
+    return { mode, profit, profitNow, est, big, bigShare: profit ? big / profit : 0, worked, workedNow, salary, ...st, bonusFull, bonus, lost: bonusFull - bonus,
       prem, capped: bonus > prem, sla, slaPts, slaCut: cut, cut, total,
       hand: total * (1 - M.ndfl), slaSkip: sla != null && mk.mail < M.sla.minMail };
   }
