@@ -2,7 +2,7 @@
  * Расчёт один на все экраны — calc(). Видимость — canSee(). На них же работает автотест. */
 (function () {
   const D = window.DEMO;
-  const KEY = 'mkmotiv.v1';
+  const KEY = 'mkmotiv.v2';
 
   // ── Хранилище: роль и правки мотивации (версии по месяцам) ──
   let mem = null;
@@ -51,8 +51,8 @@
   // mode: 'now' — если месяц закончится сегодня; 'forecast' — к концу месяца при текущем темпе
   function calc(mk, mode = 'now', M = mot()) {
     const Mo = D.MONTH;
-    const profitNow = sum(mk.invoices, (i) => i.profit);
-    const big = mk.invoices.reduce((m, i) => Math.max(m, i.profit), 0);
+    const profitNow = sum(mk.credited, (i) => i.profit); // засчитанные: отгружены по УПД и оплачены; возвраты — с минусом
+    const big = mk.credited.reduce((m, i) => Math.max(m, i.isReturn ? 0 : i.profit), 0);
     const workedNow = Mo.passedDays - mk.absentPassed;
     const remaining = Mo.workDays - Mo.passedDays - mk.absentPlanned;
     const worked = mode === 'now' ? workedNow : workedNow + remaining;
@@ -64,13 +64,23 @@
     const sla = mk.mail > 0 ? mk.ok / mk.mail : null;
     const slaPts = cutPoints(sla, M.sla.threshold, mk.mail, M.sla.minMail);
     const slaCut = slaPts * Math.max(M.sla.cutPct * prem, M.sla.cutMin);
-    const focPts = cutPoints(mk.focus, M.focus.threshold);
-    const focCut = focPts * Math.max(M.focus.cutPct * prem, M.focus.cutMin);
-    const cut = Math.min(prem, slaCut + focCut);
+    const cut = Math.min(prem, slaCut);
     const total = salary + prem - cut;
     return { mode, profit, profitNow, big, bigShare: profit ? big / profit : 0, worked, workedNow, salary, ...st, bonusFull, bonus, lost: bonusFull - bonus,
-      prem, capped: bonus > prem, sla, slaPts, slaCut: Math.min(slaCut, prem), focus: mk.focus, focPts, focCut: cut - Math.min(slaCut, prem), cut, total,
+      prem, capped: bonus > prem, sla, slaPts, slaCut: cut, cut, total,
       hand: total * (1 - M.ndfl), slaSkip: sla != null && mk.mail < M.sla.minMail };
+  }
+  // Вероятность оплаты отправленного счёта: сглаженная конверсия клиента × поправки (VIP, ПК, открыт, давность)
+  function prob(q, M = mot()) {
+    const P = M.prob, why = [];
+    let p = (q.cPaid + P.prior * P.priorWeight) / (q.cSent + P.priorWeight);
+    why.push(`клиент оплатил ${q.cPaid} из ${q.cSent} счетов`);
+    if (q.vip) { p *= P.vip; why.push('VIP'); }
+    if (q.pk) { p *= P.pk; why.push('постоянный клиент'); }
+    if (q.opened) { p *= P.opened; why.push('открыт клиентом'); }
+    if (q.ageDays > 30) { p *= P.age30; why.push(`отправлен ${q.ageDays} дн. назад`); } else if (q.ageDays > 14) { p *= P.age14; why.push(`отправлен ${q.ageDays} дн. назад`); }
+    p = Math.min(P.max, p);
+    return { p, level: p >= P.high ? 'high' : p >= P.low ? 'mid' : 'low', why };
   }
   // Сколько писем подряд нужно обработать вовремя, чтобы выйти на порог
   const toThreshold = (ok, n, thr) => (n && ok / n < thr ? Math.ceil((thr * n - ok) / (1 - thr)) : 0);
@@ -115,5 +125,5 @@
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить роль и настройки мотивации к началу демо?')) reset(); };
   }
 
-  window.APP = { D, load, save, user, byId, mks, mot, canSee, canEditMotivation, calc, stepOf, toThreshold, esc, nf, rub, pc, mln, shortName, rangeText, scaleHtml, renderTopbar, sum };
+  window.APP = { D, load, save, user, byId, mks, mot, canSee, canEditMotivation, calc, stepOf, prob, toThreshold, esc, nf, rub, pc, mln, shortName, rangeText, scaleHtml, renderTopbar, sum };
 })();
