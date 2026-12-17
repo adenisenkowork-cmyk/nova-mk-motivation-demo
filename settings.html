@@ -29,12 +29,19 @@ if (!A.canEditMotivation(u)) {
   let M = base();
   const F = [['salary', 'Оклад за полный месяц, ₽', 1, 100], ['cap', 'Максимум ЗП до снижений, ₽', 1, 10000], ['ndfl', 'НДФЛ для «на руки», %', 100, 1], ['ins', 'Страховые взносы сверх начисления, %', 100, 0.1],
     ['sla.threshold', 'SLA: порог, %', 100, 1], ['sla.cutPct', 'SLA: снижение за пункт, % премии', 100, 0.1], ['sla.cutMin', 'SLA: но не меньше, ₽ за пункт', 1, 50], ['sla.minMail', 'SLA: минимум писем', 1, 1],
-    ['single.share', 'Одна сделка: крупная от, % прибыли', 100, 5], ['subst.mainShare', 'Замещение: доля основного МК, % (остальное — замещающему)', 100, 5], ['single.maxDrop', 'Одна сделка: понижать не больше чем на N ступеней (0 — без ограничения)', 1, 1]];
+    ['single.share', 'Одна сделка: крупная от, % прибыли', 100, 5], ['single.maxDrop', 'Одна сделка: понижать не больше чем на N ступеней (0 — без ограничения)', 1, 1]];
   const get = (o, p) => p.split('.').reduce((x, k) => x[k], o);
   const set = (o, p, v) => { const ks = p.split('.'); ks.slice(0, -1).reduce((x, k) => x[k], o)[ks.at(-1)] = v; };
   const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : 0; };
 
+  function substInfo() {
+    const el = document.getElementById('substSplit');
+    if (!el) return;
+    const ms = M.subst.mainShare, deals = A.mks().flatMap((m) => A.creditedOf(m, M).filter((i) => i.subBy && i.split && !i.split.manual));
+    el.innerHTML = `Основному <b>${A.pc(ms, 0)}</b> · замещающему <b>${A.pc(1 - ms, 0)}</b> · в декабре так делится ${deals.length} ${deals.length === 1 ? 'сделка' : 'сделок'} на ${A.rub(A.sum(deals, (i) => i.full))}`;
+  }
   function preview() {
+    substInfo();
     const cur = st.motivation['2026-12'];
     const all = A.mks().map((m) => ({ m, a: A.calc(m, 'forecast', cur), b: A.calc(m, 'forecast', M) }));
     const rows = all.filter((r) => A.canSee(u, r.m)); // мотивация общая, но по людям РОП видит только свой отдел
@@ -66,6 +73,14 @@ if (!A.canEditMotivation(u)) {
         <button class="btn sm" id="addRow" style="margin-top:8px">+ Диапазон</button>
         <p class="small muted">Нижняя граница входит в диапазон. Процент берётся от всей прибыли.</p>
       </div>
+    </div>
+    <div class="card card-pad" style="margin-bottom:12px" id="substCard"><h3 style="margin-top:0">Замещения</h3>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:end">
+        <label style="display:grid;gap:4px"><span class="small">Доля основного МК по умолчанию, %</span>
+          <input class="input" id="f_subst_mainShare" data-k="subst.mainShare" data-mul="100" type="number" min="0" max="100" step="5" value="${Math.round(M.subst.mainShare * 100)}" style="width:120px"></label>
+        <div class="small" id="substSplit" style="padding-bottom:8px"></div>
+      </div>
+      <p class="small muted" style="margin-bottom:0">Сделка делится сама, если свершилась (оплачена и отгружена) во время отсутствия МК с заместителем. Эта доля — по умолчанию для всех таких сделок месяца. По отдельной сделке РОП ставит свою долю на странице мотивации МК — ручные доли эта настройка не меняет.</p>
     </div>
     <div class="card card-pad" style="margin-bottom:12px"><h3 style="margin-top:0">Что изменится</h3><div id="pv"></div></div>
     <div class="card card-pad">
