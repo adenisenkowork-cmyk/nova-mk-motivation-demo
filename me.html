@@ -33,11 +33,13 @@ if (!mk) {
   const showFc = !own || M.showForecast !== false; // РОП прогноз видит всегда, МК — если включено в настройках
   const next = M.matrix[f.full + 1];
   const need = A.toThreshold(mk.ok, mk.mail, M.sla.threshold);
-  const cred = mk.credited.slice().sort((a, b) => b.profit - a.profit);
+  const credAll = A.creditedOf(mk);
+  const cred = credAll.slice().sort((a, b) => b.part - a.part);
+  const subs = credAll.filter((i) => i.subBy || i.subFor);
   const dateOf = (i) => (i.paid > i.shipped ? i.paid : i.shipped); // засчитывается в день позднего из двух
-  const byDay = D.MONTH.days.map((d) => A.sum(mk.credited.filter((i) => dateOf(i) === d), (i) => i.profit));
+  const byDay = D.MONTH.days.map((d) => A.sum(credAll.filter((i) => dateOf(i) === d), (i) => i.part));
   const maxDay = Math.max(...byDay.map(Math.abs), 1);
-  const noCost = mk.credited.filter((i) => i.noCost);
+  const noCost = credAll.filter((i) => i.noCost);
   const minus = (v) => (Math.round(v) ? `<span class="minus">− ${A.nf(v)}</span>` : '0');
   const withExtra = (extra) => A.calc({ ...mk, credited: mk.credited.concat([{ profit: extra, isReturn: true }]) }, 'now');
 
@@ -79,7 +81,7 @@ if (!mk) {
   <div class="hero">
     <div class="card main" id="hNow"><div class="l">Начислено на сегодня</div><div class="v">${A.rub(c.total)}</div><div class="s">если бы месяц закончился сегодня · на руки ${A.rub(c.hand)}</div></div>
     ${showFc ? '' : '<!--'}<div class="card" id="hFc"><div class="l">Прогноз на конец месяца</div><div class="v">${A.rub(f.total)}</div><div class="s">при текущем темпе · на руки ${A.rub(f.hand)}</div></div>${showFc ? '' : '-->'}
-    <div class="card" id="hProfit"><div class="l">Прибыль в мотивации</div><div class="v">${A.rub(c.profit)}</div><div class="s">${mk.credited.length} счетов отгружены и оплачены</div></div>
+    <div class="card" id="hProfit"><div class="l">Прибыль в мотивации</div><div class="v">${A.rub(c.profit)}</div><div class="s">${credAll.length} счетов отгружены и оплачены</div></div>
     <div class="card" id="hOpp"><div class="l">Возможности</div><div class="v" style="color:hsl(var(--blue))">+${A.rub(expAll.total - c.total)}</div><div class="s">к ЗП, если оплатят и отгрузят вероятные счета</div></div>
   </div>
 
@@ -140,12 +142,13 @@ if (!mk) {
   </div>
 
   <div class="card card-pad" id="paid" style="margin-bottom:12px">
-    <h3 style="margin-top:0">Счета в мотивации — ${mk.credited.length}</h3>
+    <h3 style="margin-top:0">Счета в мотивации — ${credAll.length}</h3>
+    ${subs.length ? `<div class="note small" id="subst" style="margin-bottom:8px">Замещение: ${subs.length} ${subs.length === 1 ? 'счёт закрыт' : 'счетов закрыто'} во время отсутствия — прибыль делится ${A.pc(M.subst.mainShare, 0)} основному МК и ${A.pc(1 - M.subst.mainShare, 0)} замещающему.</div>` : ''}
     ${noCost.length ? `<div class="note amber small" id="noCost" style="margin-bottom:8px">В ${noCost.length} счетах ${A.sum(noCost, (i) => i.noCost.lines)} строк УПД без себестоимости на ${A.rub(A.sum(noCost, (i) => i.noCost.revenue))} выручки — себестоимости в SUN пока нет, прибыль по ним взята по оценке НОВЫ: <b>${A.rub(c.est)}</b>. Когда себестоимость появится, оценку заменит факт. Что останется без себестоимости к закрытию месяца (до 10-го числа следующего), войдёт по оценке.</div>` : ''}
     <div class="table-wrap"><table><thead><tr><th>Счёт</th><th>Клиент</th><th>Оплачен</th><th>Отгружен (УПД)</th><th class="num">Выручка без НДС</th><th class="num">Прибыль</th></tr></thead><tbody>
-    ${cred.map((i) => `<tr><td class="nowrap">${i.no}${i.isReturn ? ' <span class="badge b-red">возврат</span>' : ''}${!i.isReturn && i.profit === c.big && c.bigShare >= M.single.share ? ' <span class="badge b-amber" title="Крупнейшая сделка, от ' + A.pc(M.single.share, 0) + ' прибыли">крупная</span>' : ''}${i.noCost ? ' <span class="badge b-amber" title="Строки УПД без себестоимости — прибыль по оценке НОВЫ">оценка: ' + i.noCost.lines + ' стр.</span>' : ''}</td><td>${A.esc(i.client)}</td><td>${i.isReturn ? '—' : +i.paid + '.12'}</td><td>${+i.shipped}.12</td><td class="num">${A.nf(i.revenue)}</td><td class="num ${i.profit < 0 ? 'minus' : ''}">${A.nf(i.profit + (i.noCost ? i.noCost.est : 0))}${i.noCost ? `<div class="small muted">из них оценка ${A.nf(i.noCost.est)}</div>` : ''}</td></tr>`).join('')}
+    ${cred.map((i) => `<tr><td class="nowrap">${i.no}${i.isReturn ? ' <span class="badge b-red">возврат</span>' : ''}${i.subBy ? ' <span class="badge b-violet" title="Счёт закрыт, пока вас замещали">замещал(а) ' + A.esc(A.byId(i.subBy).name.split(' ')[0]) + ' · вам ' + A.pc(i.share, 0) + '</span>' : ''}${i.subFor ? ' <span class="badge b-violet" title="Счёт коллеги, закрытый, пока вы его замещали">замещение ' + A.esc(A.byId(i.subFor).name.split(' ')[0]) + ' · вам ' + A.pc(i.share, 0) + '</span>' : ''}${!i.isReturn && i.part === c.big && c.bigShare >= M.single.share ? ' <span class="badge b-amber" title="Крупнейшая сделка, от ' + A.pc(M.single.share, 0) + ' прибыли">крупная</span>' : ''}${i.noCost ? ' <span class="badge b-amber" title="Строки УПД без себестоимости — прибыль по оценке НОВЫ">оценка: ' + i.noCost.lines + ' стр.</span>' : ''}</td><td>${A.esc(i.client)}</td><td>${i.isReturn ? '—' : +i.paid + '.12'}</td><td>${+i.shipped}.12</td><td class="num">${A.nf(i.revenue)}</td><td class="num ${i.part < 0 ? 'minus' : ''}">${A.nf(i.part)}${i.share < 1 ? `<div class="small muted">${A.pc(i.share, 0)} от ${A.nf(i.full)}</div>` : ''}${i.noCost ? `<div class="small muted">из них оценка ${A.nf(i.noCost.est * i.share)}</div>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="small muted" style="margin-bottom:0">Прибыль = выручка УПД без НДС − фактическая себестоимость из SUN; строки без себестоимости — по оценке НОВЫ. Засчитывается МК, который стоял на счёте в момент оплаты, в месяц, когда счёт стал и оплачен, и отгружен. Возврат уменьшает прибыль месяца возврата.</p>
+    <p class="small muted" style="margin-bottom:0">Прибыль = выручка УПД без НДС − фактическая себестоимость из SUN; строки без себестоимости — по оценке НОВЫ. Засчитывается МК, который стоял на счёте в момент оплаты, в месяц, когда счёт стал и оплачен, и отгружен. Возврат уменьшает прибыль месяца возврата. Если счёт оплачен или отгружен, пока МК отсутствовал и его замещал коллега, прибыль счёта делится между ними в долях из настроек.</p>
   </div>
 
   <details class="card card-pad" id="rules"><summary><b>Правила мотивации ${D.MONTH.title.toLowerCase()}</b></summary>

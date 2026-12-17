@@ -2,7 +2,7 @@
  * Расчёт один на все экраны — calc(). Видимость — canSee(). На них же работает автотест. */
 (function () {
   const D = window.DEMO;
-  const KEY = 'mkmotiv.v3';
+  const KEY = 'mkmotiv.v4';
 
   // ── Хранилище: роль и правки мотивации (версии по месяцам) ──
   let mem = null;
@@ -48,13 +48,29 @@
   }
   function cutPoints(share, thr, n, minN) { return share == null || (minN && n < minN) ? 0 : Math.max(0, Math.round((thr - share) * 100)); }
 
+  // Счета в мотивации МК с учётом замещений. part — прибыль, которая идёт этому МК.
+  // Счёт делится, если полная оплата или УПД пришлись на отсутствие основного МК с заместителем.
+  const inAbs = (i, a) => (i.paid >= a.from && i.paid <= a.to) || (i.shipped >= a.from && i.shipped <= a.to);
+  function creditedOf(mk, M = mot()) {
+    const main = M.subst ? M.subst.mainShare : 1;
+    const full = (i) => i.profit + (i.noCost ? i.noCost.est : 0);
+    const own = mk.credited.map((i) => {
+      const a = !i.isReturn && (mk.absences || []).find((x) => x.sub && inAbs(i, x));
+      return a ? { ...i, full: full(i), share: main, part: full(i) * main, subBy: a.sub } : { ...i, full: full(i), share: 1, part: full(i) };
+    });
+    const asSub = D.USERS.filter((u) => u.role === 'communicator' && u.id !== mk.id).flatMap((o) => (o.absences || []).filter((a) => a.sub === mk.id)
+      .flatMap((a) => o.credited.filter((i) => !i.isReturn && inAbs(i, a)).map((i) => ({ ...i, full: full(i), share: 1 - main, part: full(i) * (1 - main), subFor: o.id }))));
+    return own.concat(asSub);
+  }
+
   // mode: 'now' — если месяц закончится сегодня; 'forecast' — к концу месяца при текущем темпе
   function calc(mk, mode = 'now', M = mot()) {
     const Mo = D.MONTH;
     // засчитанные: отгружены по УПД и оплачены; возвраты — с минусом. Строки УПД без себестоимости — по оценке НОВЫ
-    const est = sum(mk.credited, (i) => (i.noCost ? i.noCost.est : 0));
-    const profitNow = sum(mk.credited, (i) => i.profit) + est;
-    const big = mk.credited.reduce((m, i) => Math.max(m, i.isReturn ? 0 : i.profit + (i.noCost ? i.noCost.est : 0)), 0);
+    const cr = creditedOf(mk, M);
+    const est = sum(cr, (i) => (i.noCost ? i.noCost.est * i.share : 0));
+    const profitNow = sum(cr, (i) => i.part);
+    const big = cr.reduce((m, i) => Math.max(m, i.isReturn ? 0 : i.part), 0);
     const workedNow = Mo.passedDays - mk.absentPassed;
     const remaining = Mo.workDays - Mo.passedDays - mk.absentPlanned;
     const worked = mode === 'now' ? workedNow : workedNow + remaining;
@@ -127,5 +143,5 @@
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить роль и настройки мотивации к началу демо?')) reset(); };
   }
 
-  window.APP = { D, load, save, user, byId, mks, mot, canSee, canEditMotivation, calc, stepOf, prob, toThreshold, esc, nf, rub, pc, mln, shortName, rangeText, scaleHtml, renderTopbar, sum };
+  window.APP = { D, load, save, user, byId, mks, mot, canSee, canEditMotivation, calc, stepOf, prob, creditedOf, toThreshold, esc, nf, rub, pc, mln, shortName, rangeText, scaleHtml, renderTopbar, sum };
 })();

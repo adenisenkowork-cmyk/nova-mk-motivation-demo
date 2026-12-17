@@ -55,6 +55,8 @@
     if (id === 'mk4') { add(Math.round(left * 0.52)); left *= 0.48; }
     if (id === 'mk2') { left = 3800000; add(1216000); add(1140000); left -= 2356000; }
     while (left > 15000) { const p = Math.min(left, r100(12000 + rnd() ** 2.2 * 260000)); add(p); left -= p; }
+    // Хасанова в отпуске 08–11.12, замещала Кузьмина: счёт, закрытый в эти дни, делится между ними
+    if (id === 'mk17') credited.push({ no: no(), client: 'КамаТранс', profit: 184000, revenue: 920000, paid: '09', shipped: '10', noCost: null });
     if (id === 'mk1') credited.push({ no: no(), client: 'ТеплоКом', profit: -48200, revenue: -310000, paid: '08', shipped: '10', isReturn: true });
 
     // Возможности
@@ -73,7 +75,9 @@
     const today = { mail: 20 + Math.floor(rnd() * 70) };
     today.ok = Math.round(today.mail * Math.min(1, sla + (rnd() - 0.5) * 0.15));
     USERS.push({ id, name, role: 'communicator', dept, credited, notLoaded, notSent, sentUnpaid, paidNotShipped, mail: mailNow, ok: okNow,
-      absentPassed: absent, absentPlanned: id === 'mk9' ? 3 : 0, today });
+      absentPassed: absent, absentPlanned: id === 'mk9' ? 3 : 0, today,
+      // Отсутствия с заместителем (core_user_absences.substitute_id). Без заместителя прибыль не делится
+      absences: id === 'mk17' ? [{ from: '08', to: '11', sub: 'mk15' }] : id === 'mk18' ? [{ from: '14', to: '14', sub: null }] : [] });
   });
   USERS.push({ id: 'rop1', name: 'Дорофеев Максим', role: 'sales_head', dept: 'd1' });
   USERS.push({ id: 'rop2', name: 'Яковлева Ирина', role: 'sales_head', dept: 'd2' });
@@ -85,6 +89,8 @@
       salary: 34482.75, cap: 1000000, ndfl: 0.13, ins: 0.302, showForecast: true,
       sla: { threshold: 0.85, cutPct: 0.01, cutMin: 300, minMail: 30 },
       single: { on: true, share: 0.3, maxDrop: 0 },
+      // Замещение: прибыль счёта, закрытого во время отсутствия МК, делится между основным и замещающим
+      subst: { mainShare: 0.5 },
       matrix: [[1500000, 0.024], [2500000, 0.025], [4000000, 0.026], [7000000, 0.027], [10000000, 0.028], [15000000, 0.03], [20000000, 0.032]],
       // Вероятность оплаты отправленного счёта: конверсия клиента (сглаженная) × поправки
       prob: { prior: 0.35, priorWeight: 5, vip: 1.2, pk: 1.15, opened: 1.1, age14: 0.7, age30: 0.4, max: 0.95, high: 0.6, low: 0.3 } },
